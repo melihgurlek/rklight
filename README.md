@@ -51,18 +51,13 @@ limited number of writes. Most VIA tools assume changes are free. rklight doesn'
 
 ### Linux
 
-Linux keeps raw HID devices root-only, so install the udev rule once:
-
 ```sh
-sudo cp packaging/60-rklight.rules /etc/udev/rules.d/
-sudo udevadm control --reload-rules && sudo udevadm trigger
+make install   # binary, launcher entry and icon into ~/.local (no root)
+make udev      # once, asks for sudo: lets your user open the keyboard
 ```
 
-Then build (needs `systemd-devel` on Fedora or `libudev-dev` on Debian/Ubuntu, plus `pkg-config`):
-
-```sh
-cargo install --path .
-```
+Then open **rklight** from your app launcher. Building needs Rust plus `systemd-devel` on Fedora
+or `libudev-dev` on Debian/Ubuntu, and `pkg-config`.
 
 ## Usage
 
@@ -75,7 +70,16 @@ rklight set --brightness 200 --speed 100
 rklight profile save Work                         # also: apply, delete, list
 rklight restore                                   # back to how the keyboard came
 rklight name-effect 1 Solid
+rklight catalogue                                 # step through all 46 effects and record each
 ```
+
+RK doesn't publish what its effects are. `rklight catalogue` sets the keyboard green and steps
+through every effect, asking for a name, whether it shows green (some effects use their own
+colours) and what it looks like. That's about 48 flash writes, once. Your lighting is put back
+afterwards.
+
+Profiles work well with KDE shortcuts: in System Settings → Shortcuts → Custom Shortcuts, add a
+command such as `rklight profile apply Gaming`.
 
 Hue runs 0 to 255 around the colour wheel: 0 red, 43 yellow, 85 green, 128 cyan, 170 blue,
 213 magenta. Saturation 0 is white.

@@ -17,6 +17,12 @@ pub struct Config {
     /// Effect number -> user's name for it. RK's effect order is unknown.
     #[serde(default)]
     pub effect_names: BTreeMap<u8, String>,
+    /// Effect number -> whether it shows the colour setting (from `rklight catalogue`).
+    #[serde(default)]
+    pub effect_follows_colour: BTreeMap<u8, bool>,
+    /// Effect number -> what it looks like: static, breathing, wave, ripple, reactive, other.
+    #[serde(default)]
+    pub effect_kind: BTreeMap<u8, String>,
 }
 
 fn path() -> Result<PathBuf> {
@@ -59,5 +65,23 @@ impl Config {
             Some(name) => format!("{n} · {name}"),
             None => format!("Effect {n}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn effect_tables_round_trip_through_toml() {
+        let mut c = Config::default();
+        c.effect_names.insert(1, "Solid".into());
+        c.effect_follows_colour.insert(13, false);
+        c.effect_kind.insert(2, "breathing".into());
+        let text = toml::to_string_pretty(&c).unwrap();
+        let back: Config = toml::from_str(&text).unwrap();
+        assert_eq!(back.effect_names.get(&1).map(String::as_str), Some("Solid"));
+        assert_eq!(back.effect_follows_colour.get(&13), Some(&false));
+        assert_eq!(back.effect_kind.get(&2).map(String::as_str), Some("breathing"));
     }
 }

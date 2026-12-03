@@ -10,19 +10,23 @@
 ## Effect catalogue
 
 - [ ] Step through all 46 effects once on the real keyboard and record for each: a name, whether it follows the colour setting, whether speed does anything
-    - Plan (agreed 2026-12-03, Melih does it next session): build `rklight catalogue` first. It sets the colour to green once, then steps effects 0 to 45 one at a time, asking for a name and "is it green? (y/n)". About 47 flash writes in total
+    - [x] `rklight catalogue` built: sets green, steps effects 0 to 45, asks name, "is it green?" and what it looks like; saves after each effect, resumable with `--from N`, restores your lighting at the end
+    - [ ] Melih runs it on the keyboard (planned 2026-12-04)
+- [ ] Preview: once the catalogue exists, play a 2–3 s approximation of the effect's kind when landing on it, rainbow for own-colour effects; or shrink it if the effects turn out too samey
 - [ ] Ship that catalogue as built-in defaults (user names still override), so tiles, the preview and the colour section can tell the truth
 - [ ] Add the catalogue to the README for other RK65 owners
 
 ## Next
 
-- [ ] Desktop entry and icon so rklight shows up in the KDE launcher; `make install` for the binary and udev rule
-- [ ] Document binding profiles to KDE shortcuts (`rklight profile apply NAME`)
+- [x] Desktop entry and icon so rklight shows up in the KDE launcher; `make install` for the binary and udev rule
+- [x] Document binding profiles to KDE shortcuts (`rklight profile apply NAME`)
 - [ ] GitHub Actions: Linux release binary on each tag
 - [ ] Windows build and test
 - [ ] Research: capture RK's Windows app (Wireshark + USBPcap) for a command that sets colours without writing flash; only then consider custom animated effects
 
 ## Done
+
+- [x] Empty space at the bottom of the window: gaps now spread the spare height, window fits its content on first open
 
 - [x] v1: VIA protocol layer with command allowlist, no-op skipping, no save writes; CLI; first-run backup
 - [x] Filmstrip UI redesign (PR #1)

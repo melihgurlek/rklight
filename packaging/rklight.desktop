@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=rklight
+GenericName=Keyboard Lighting
+Comment=Change your RK65's lighting
+Exec=rklight
+Icon=rklight
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=keyboard;rgb;lighting;backlight;royal kludge;rk65;
+StartupWMClass=rklight
