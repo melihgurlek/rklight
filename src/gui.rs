@@ -196,6 +196,9 @@ struct App {
     new_profile: String,
     effect_name: String,
     scroll: f32,
+    /// Height of everything but the gaps, measured last frame.
+    content_h: f32,
+    fitted: bool,
 }
 
 impl App {
@@ -214,6 +217,8 @@ impl App {
             new_profile: String::new(),
             effect_name: String::new(),
             scroll: 0.0,
+            content_h: 0.0,
+            fitted: false,
         };
         app.connect();
         app.profile = app.cfg.profiles.iter().find(|(_, l)| **l == app.draft).map(|(n, _)| n.clone());
@@ -523,7 +528,13 @@ impl App {
         ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
         let on = self.kb.is_some();
         let acc = accent(&self.draft);
-        let gap = ((ui.available_height() - 600.0) / 4.0).clamp(10.0, 32.0);
+        // Spread the spare height evenly over the gaps, using the content
+        // height measured last frame (first frame: a default gap, then the
+        // window is resized to fit).
+        const GAPS: f32 = 3.6; // 0.6 under the header + 3 between sections
+        let top = ui.cursor().top();
+        let avail = ui.available_height();
+        let gap = if self.content_h > 0.0 { ((avail - self.content_h) / GAPS).clamp(8.0, 48.0) } else { 20.0 };
 
         // Header.
         ui.horizontal(|ui| {
@@ -554,6 +565,17 @@ impl App {
         self.controls(ui);
         ui.add_space(gap);
         self.profiles(ui, &acc);
+
+        let content = ui.cursor().top() - top - GAPS * gap;
+        if (content - self.content_h).abs() > 0.5 {
+            self.content_h = content;
+            ui.ctx().request_repaint();
+        }
+        if !self.fitted {
+            self.fitted = true;
+            let h = content + GAPS * 20.0 + 32.0; // 16 px margin top and bottom
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(440.0, h)));
+        }
 
         if self.pending.is_some() {
             ui.ctx().request_repaint_after(Duration::from_millis(60));
