@@ -73,8 +73,8 @@ rklight name-effect 1 Solid
 rklight catalogue                                 # step through all 46 effects and record each
 ```
 
-RK doesn't publish what its effects are. `rklight catalogue` sets the keyboard green and steps
-through every effect, asking for a name, whether it shows green (some effects use their own
+RK doesn't publish what its effects are. Click **Identify them →** in the window (or run
+`rklight catalogue`): the keyboard turns green and steps through every effect, asking for a name, whether it shows green (some effects use their own
 colours) and what it looks like. That's about 48 flash writes, once. Your lighting is put back
 afterwards.
 

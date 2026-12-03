@@ -199,6 +199,13 @@ struct App {
     /// Height of everything but the gaps, measured last frame.
     content_h: f32,
     fitted: bool,
+    /// The "identify effects" walkthrough, while it runs.
+    guide: Option<Guide>,
+}
+
+/// Walkthrough state: the lighting to put back afterwards.
+struct Guide {
+    before: Lighting,
 }
 
 impl App {
@@ -219,8 +226,13 @@ impl App {
             scroll: 0.0,
             content_h: 0.0,
             fitted: false,
+            guide: None,
         };
         app.connect();
+        // Screenshot-only: show the walkthrough panel without writing to the keyboard.
+        if std::env::var_os("RKLIGHT_SCREENSHOT_GUIDE").is_some() {
+            app.guide = Some(Guide { before: app.draft });
+        }
         app.profile = app.cfg.profiles.iter().find(|(_, l)| **l == app.draft).map(|(n, _)| n.clone());
         Ok(app)
     }
@@ -315,6 +327,40 @@ fn spawn_watcher(present: Arc<AtomicBool>, ctx: egui::Context) {
 }
 
 // ---------- drawing pieces ----------
+
+fn capitalise(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
+/// A rounded button that can show a selected state.
+fn pill_button(ui: &mut egui::Ui, size: Vec2, label: &str, selected: bool, acc: &Accent, dot: Option<&dyn Fn(f32) -> Color32>) -> Response {
+    let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+    let (bg, line, fg) = if selected {
+        (acc.bg, acc.line, acc.fg)
+    } else if resp.hovered() {
+        (RAISED, Color32::from_rgb(0x30, 0x32, 0x39), TEXT)
+    } else {
+        (PILL, LINE, Color32::from_rgb(0xC4, 0xC7, 0xCD))
+    };
+    let p = ui.painter();
+    p.rect(r, (size.y / 2.0) as u8, bg, Stroke::new(1.0, line), StrokeKind::Inside);
+    let galley = p.layout_no_wrap(label.into(), FontId::proportional(12.5), fg);
+    let dot_w = if dot.is_some() { 16.0 } else { 0.0 };
+    let x = r.center().x - (galley.size().x + dot_w) / 2.0;
+    if let Some(fill) = dot {
+        // A small swatch: one colour, or a rainbow when fill varies.
+        let c = Pos2::new(x + 5.0, r.center().y);
+        for i in 0..12 {
+            let a0 = i as f32 / 12.0 * std::f32::consts::TAU;
+            let a1 = (i + 1) as f32 / 12.0 * std::f32::consts::TAU;
+            let pts = vec![c, c + Vec2::angled(a0) * 5.0, c + Vec2::angled(a1) * 5.0];
+            p.add(egui::Shape::convex_polygon(pts, fill(i as f32 / 12.0), Stroke::NONE));
+        }
+    }
+    p.galley(Pos2::new(x + dot_w, r.center().y - galley.size().y / 2.0), galley, fg);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
 
 /// Shortens `text` with an ellipsis until it fits `max_w`.
 fn elide(p: &egui::Painter, text: &str, font: &FontId, max_w: f32) -> String {
@@ -559,12 +605,19 @@ impl App {
             self.unplugged(ui);
             return;
         }
-        ui.add_space(gap);
-        self.effects(ui, &acc);
-        ui.add_space(gap);
-        self.controls(ui);
-        ui.add_space(gap);
-        self.profiles(ui, &acc);
+        if self.guide.is_some() {
+            ui.add_space(gap);
+            self.guide_panel(ui, &acc);
+            ui.add_space(gap);
+            ui.add_space(gap);
+        } else {
+            ui.add_space(gap);
+            self.effects(ui, &acc);
+            ui.add_space(gap);
+            self.controls(ui);
+            ui.add_space(gap);
+            self.profiles(ui, &acc);
+        }
 
         let content = ui.cursor().top() - top - GAPS * gap;
         if (content - self.content_h).abs() > 0.5 {
@@ -629,8 +682,9 @@ impl App {
                 let num_color = if center { acc.fg } else { Color32::from_rgb(0x9A, 0x9E, 0xA6).gamma_multiply(fade) };
                 p.text(r.left_top() + Vec2::new(8.0, 7.0), Align2::LEFT_TOP, format!("{n:02}"), FontId::monospace(if center { 15.0 } else { 12.0 }), num_color);
                 let name_font = FontId::proportional(if center { 11.0 } else { 9.5 });
-                let (name, color) = match self.cfg.effect_names.get(&(n as u8)) {
-                    Some(name) => (elide(p, name, &name_font, r.width() - 14.0), if center { TEXT } else { Color32::from_rgb(0xB8, 0xBB, 0xC2).gamma_multiply(fade) }),
+                let label = self.cfg.effect_names.get(&(n as u8)).cloned().or_else(|| self.cfg.effect_kind.get(&(n as u8)).map(|k| capitalise(k)));
+                let (name, color) = match label {
+                    Some(name) => (elide(p, &name, &name_font, r.width() - 14.0), if center { TEXT } else { Color32::from_rgb(0xB8, 0xBB, 0xC2).gamma_multiply(fade) }),
                     None => ("unnamed".to_string(), Color32::from_rgb(0x5E, 0x61, 0x68).gamma_multiply(fade)),
                 };
                 p.text(Pos2::new(r.left() + 8.0, r.bottom() - 7.0), Align2::LEFT_BOTTOM, name, name_font, color);
@@ -697,6 +751,22 @@ impl App {
                 self.set_effect(picked as i32);
             }
         });
+
+        let left = (0..=MAX_EFFECT).filter(|n| !self.cfg.effect_follows_colour.contains_key(n)).count();
+        if left > 0 {
+            ui.add_space(8.0);
+            ui.vertical_centered(|ui| {
+                let text = if left == EFFECTS as usize {
+                    "Don't know what these effects are? Identify them →".to_string()
+                } else {
+                    format!("Identify the remaining {left} effects →")
+                };
+                let r = ui.add(egui::Label::new(egui::RichText::new(text).size(11.5).color(acc.fg.gamma_multiply(0.85))).sense(Sense::click()));
+                if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    self.start_guide();
+                }
+            });
+        }
     }
 
     fn controls(&mut self, ui: &mut egui::Ui) {
@@ -760,6 +830,151 @@ impl App {
                 self.changed();
             }
         });
+    }
+
+    // ----- "identify effects" walkthrough -----
+
+    /// Effects are shown in green, so any that stay another colour are
+    /// clearly using their own. One flash write per step.
+    fn start_guide(&mut self) {
+        let before = self.draft;
+        let first = (0..=MAX_EFFECT).find(|n| !self.cfg.effect_follows_colour.contains_key(n)).unwrap_or(0);
+        self.guide = Some(Guide { before });
+        self.goto_guide(first);
+    }
+
+    fn goto_guide(&mut self, n: u8) {
+        let mut test = self.draft;
+        test.hue = 85; // green
+        test.sat = 255;
+        test.brightness = self.guide.as_ref().map_or(150, |g| g.before.brightness.max(150));
+        test.effect = n;
+        self.write(test);
+        self.sync_effect_name();
+    }
+
+    fn stop_guide(&mut self) {
+        self.save_cfg();
+        if let Some(g) = self.guide.take() {
+            self.write(g.before);
+            self.sync_effect_name();
+        }
+    }
+
+    fn guide_panel(&mut self, ui: &mut egui::Ui, acc: &Accent) {
+        let n = self.draft.effect;
+        let done = (0..=MAX_EFFECT).filter(|e| self.cfg.effect_follows_colour.contains_key(e)).count();
+        let panel = egui::Frame::NONE.fill(PANEL).corner_radius(16).inner_margin(16);
+        let mut action: Option<i32> = None; // -1 back, +1 next, 0 stop
+        panel.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
+            let w = ui.available_width();
+
+            // Title + progress.
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Identify effects").size(11.5).color(MUTED));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(egui::RichText::new(format!("{done} of {EFFECTS} done")).monospace().size(11.0).color(MUTED));
+                });
+            });
+            ui.add_space(8.0);
+            let (bar, _) = ui.allocate_exact_size(Vec2::new(w, 4.0), Sense::hover());
+            ui.painter().rect_filled(bar, 2, TRACK);
+            let filled = Rect::from_min_size(bar.min, Vec2::new(w * done as f32 / EFFECTS as f32, 4.0));
+            ui.painter().rect_filled(filled, 2, acc.fg);
+            ui.add_space(16.0);
+            ui.label(egui::RichText::new(format!("Effect {n:02}")).font(semibold(22.0)).color(TEXT));
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new("Look at your keyboard. It's showing this effect now.").size(12.0).color(MUTED));
+
+            // Q1: colour.
+            ui.add_space(18.0);
+            ui.label(egui::RichText::new("Is it green?").size(12.5).color(TEXT));
+            ui.add_space(8.0);
+            let follows = self.cfg.effect_follows_colour.get(&n).copied();
+            ui.horizontal(|ui| {
+                let half = Vec2::new((w - 8.0) / 2.0, 38.0);
+                let green = |_t: f32| hsla(120.0, 70.0, 50.0, 1.0);
+                if pill_button(ui, half, "Yes, green", follows == Some(true), acc, Some(&green)).clicked() {
+                    self.cfg.effect_follows_colour.insert(n, true);
+                }
+                let rainbow = |t: f32| hsla(t * 360.0, 85.0, 58.0, 1.0);
+                if pill_button(ui, half, "No, its own colours", follows == Some(false), acc, Some(&rainbow)).clicked() {
+                    self.cfg.effect_follows_colour.insert(n, false);
+                }
+            });
+
+            // Q2: kind.
+            ui.add_space(18.0);
+            ui.label(egui::RichText::new("What does it look like?").size(12.5).color(TEXT));
+            ui.add_space(8.0);
+            let kind = self.cfg.effect_kind.get(&n).cloned();
+            const KINDS: [(&str, &str); 6] = [
+                ("static", "Doesn't move"),
+                ("breathing", "Fades in and out"),
+                ("wave", "Sweeps across the keys"),
+                ("ripple", "Spreads out in rings"),
+                ("reactive", "Lights up when you type. Try pressing some keys"),
+                ("other", "Something else, or the lights are off"),
+            ];
+            for row in KINDS.chunks(3) {
+                ui.horizontal(|ui| {
+                    let size = Vec2::new((w - 16.0) / 3.0, 32.0);
+                    for &(k, tip) in row {
+                        if pill_button(ui, size, &capitalise(k), kind.as_deref() == Some(k), acc, None).on_hover_text(tip).clicked() {
+                            self.cfg.effect_kind.insert(n, k.to_string());
+                        }
+                    }
+                });
+                ui.add_space(8.0);
+            }
+
+            // Optional name.
+            ui.add_space(10.0);
+            let hint = match &kind {
+                Some(k) => format!("Name (optional, shows as \"{}\")", capitalise(k)),
+                None => "Name (optional)".to_string(),
+            };
+            let r = pill_input(ui, &mut self.effect_name, &hint, w, false, FontId::proportional(12.5));
+            if r.lost_focus() {
+                let name = self.effect_name.trim().to_string();
+                if name.is_empty() {
+                    self.cfg.effect_names.remove(&n);
+                } else {
+                    self.cfg.effect_names.insert(n, name);
+                }
+            }
+
+            // Navigation.
+            ui.add_space(20.0);
+            ui.horizontal(|ui| {
+                let stop = ui.add(egui::Label::new(egui::RichText::new("Stop and restore my lighting").size(11.5).color(MUTED)).sense(Sense::click()));
+                if stop.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    action = Some(0);
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let last = n == MAX_EFFECT;
+                    let answered = self.cfg.effect_follows_colour.contains_key(&n);
+                    let label = if last { "Finish" } else if answered { "Next →" } else { "Skip →" };
+                    if pill_button(ui, Vec2::new(96.0, 34.0), label, answered, acc, None).clicked() {
+                        action = Some(if last { 0 } else { 1 });
+                    }
+                    if n > 0 && pill_button(ui, Vec2::new(70.0, 34.0), "← Back", false, acc, None).clicked() {
+                        action = Some(-1);
+                    }
+                });
+            });
+        });
+
+        match action {
+            Some(0) => self.stop_guide(),
+            Some(d) => {
+                self.save_cfg();
+                self.goto_guide((n as i32 + d).clamp(0, MAX_EFFECT as i32) as u8);
+            }
+            None => {}
+        }
     }
 
     fn profiles(&mut self, ui: &mut egui::Ui, acc: &Accent) {
