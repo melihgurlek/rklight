@@ -10,6 +10,7 @@
 ## Effect catalogue
 
 - [ ] Step through all 46 effects once on the real keyboard and record for each: a name, whether it follows the colour setting, whether speed does anything
+    - Plan (agreed 2026-12-03, Melih does it next session): build `rklight catalogue` first. It sets the colour to green once, then steps effects 0 to 45 one at a time, asking for a name and "is it green? (y/n)". About 47 flash writes in total
 - [ ] Ship that catalogue as built-in defaults (user names still override), so tiles, the preview and the colour section can tell the truth
 - [ ] Add the catalogue to the README for other RK65 owners
 
