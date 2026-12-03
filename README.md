@@ -1,42 +1,99 @@
-# rklight
+<h1 align="center">rklight</h1>
 
-Small lighting controller for the Royal Kludge RK65 (USB `342d:e481`), replacing the vendor app.
-One Rust binary: a CLI plus a window. Linux first, Windows later.
+<p align="center">
+  <b>A tiny, fast lighting controller for the Royal Kludge RK65.</b><br>
+  One 6 MB Rust binary with a CLI and a window. No vendor app, no background service.
+</p>
 
-## Safety
+<p align="center">
+  <img alt="Linux" src="https://img.shields.io/badge/Linux-supported-2ea44f">
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-planned-lightgrey">
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-orange">
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-blue">
+</p>
 
-On this keyboard every lighting "set" is written to flash, even without a save. So rklight:
+---
 
-- writes once per action: bars apply 300 ms after you let go, never while dragging
-- reads first and skips writes that wouldn't change anything
-- only lets protocol version and get/set of lighting values 1 to 4 on channel 3 reach the
-  device. EEPROM reset, bootloader jump, keymap writes and RK's channel 0 are refused.
-- stores the keyboard's settings the first time it sees them (`rklight restore`)
-- never streams or animates
+## Why
 
-## Linux setup
+The RK65 speaks the open QMK/VIA protocol, so you don't need RK's Windows-only software to change
+its lighting. rklight sets brightness, effect, speed and colour, keeps named profiles, and gets out
+of the way.
 
-The keyboard's hidraw node is root-only until you install the udev rule:
+**It doesn't need to keep running.** Settings are stored in the keyboard itself, so they survive
+closing the app, unplugging and rebooting, even on another computer.
+
+## Features
+
+- Brightness, effect (46 built-in), speed and colour with presets
+- Profiles: save the current look as "Work" or "Gaming" and switch in one click
+- Name the effects as you discover them (RK doesn't publish their names)
+- Backs up your original settings the first time it connects, with one-click restore
+- Reconnects on its own when you unplug and replug the keyboard
+- About 30 MB of memory with the window open, nothing when closed
+
+## Built to protect your keyboard
+
+On this keyboard **every lighting change is a write to flash memory**, which wears out after a
+limited number of writes. Most VIA tools assume changes are free. rklight doesn't:
+
+| Guard | What it does |
+| --- | --- |
+| One write per action | Bars apply 300 ms after you let go, never while you drag |
+| No-op skip | Reads the keyboard first and only writes values that actually changed |
+| Command allowlist | Only protocol version and get/set of the four lighting values reach the device. EEPROM reset, bootloader jump, keymap writes and RK's private channel are refused in code |
+| No streaming | No host-driven animation, ever |
+| Never touches firmware | Read-only on everything except lighting |
+
+## Install
+
+### Linux
+
+Linux keeps raw HID devices root-only, so install the udev rule once:
 
 ```sh
 sudo cp packaging/60-rklight.rules /etc/udev/rules.d/
 sudo udevadm control --reload-rules && sudo udevadm trigger
 ```
 
-Build: `cargo build --release` (needs `systemd-devel` / `libudev-dev` and `pkg-config`).
-
-## Use
+Then build (needs `systemd-devel` on Fedora or `libudev-dev` on Debian/Ubuntu, plus `pkg-config`):
 
 ```sh
-rklight                       # window
-rklight status
-rklight set --effect 1 --hue 170 --sat 255 --brightness 200
-rklight profile save Work     # also: apply, delete, list
-rklight restore
+cargo install --path .
+```
+
+## Usage
+
+Run `rklight` with no arguments for the window, or use the CLI:
+
+```sh
+rklight status                                    # show current lighting
+rklight set --effect 1 --hue 170 --sat 255        # solid blue
+rklight set --brightness 200 --speed 100
+rklight profile save Work                         # also: apply, delete, list
+rklight restore                                   # back to how the keyboard came
 rklight name-effect 1 Solid
 ```
 
-Hue runs 0 to 255 around the wheel: 0 red, 85 green, 170 blue. Effects 0 to 45 are RK's own
-and unnamed (1 is solid colour), so name them as you find them.
+Hue runs 0 to 255 around the colour wheel: 0 red, 43 yellow, 85 green, 128 cyan, 170 blue,
+213 magenta. Saturation 0 is white.
 
-Config: `~/.config/rklight/config.toml`.
+Profiles, effect names and the backup live in `~/.config/rklight/config.toml`.
+
+## Compatibility
+
+Tested on an RK65 that reports USB ID `342d:e481` (Hangsheng / RK-R65), VIA protocol 12.
+Other RK boards with VIA support may work with a changed ID, but are untested. If your
+`lsusb` shows a different ID, open an issue with the output of `rklight status`.
+
+How the keyboard talks is written up in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+## Roadmap
+
+- Windows build
+- Custom animated effects (CPU heat, music pulse), but only once a command is found that changes
+  colours without writing to flash
+
+## License
+
+MIT. Not affiliated with Royal Kludge.

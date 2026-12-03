@@ -318,7 +318,7 @@ impl eframe::App for App {
                 ui.add_space(6.0);
                 label_row(ui, "Effect", format!("{} of {MAX_EFFECT}", d.effect));
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(self.draft.effect > 0, egui::Button::new("◀")).clicked() {
+                    if ui.add_enabled(self.draft.effect > 0, egui::Button::new("⏴")).clicked() {
                         self.draft.effect -= 1;
                         changed = true;
                     }
@@ -335,7 +335,7 @@ impl eframe::App for App {
                         self.draft.effect = picked;
                         changed = true;
                     }
-                    if ui.add_enabled(self.draft.effect < MAX_EFFECT, egui::Button::new("▶")).clicked() {
+                    if ui.add_enabled(self.draft.effect < MAX_EFFECT, egui::Button::new("⏵")).clicked() {
                         self.draft.effect += 1;
                         changed = true;
                     }
@@ -367,7 +367,7 @@ impl eframe::App for App {
                     for (name, l) in &self.cfg.profiles {
                         let active = *l == self.draft;
                         let chip = egui::Button::new(name.as_str()).selected(active);
-                        let r = ui.add(chip);
+                        let r = ui.add(chip).on_hover_text("Click to apply, right-click to delete");
                         if r.clicked() {
                             apply = Some(*l);
                         }
@@ -378,7 +378,7 @@ impl eframe::App for App {
                         });
                     }
                     if self.cfg.profiles.is_empty() {
-                        ui.label(RichText::new("None yet. Right-click a profile to delete it.").weak());
+                        ui.label(RichText::new("None yet. Save the current lighting as one below.").weak());
                     }
                 });
                 ui.horizontal(|ui| {

@@ -2,6 +2,9 @@
 name = "rklight"
 version = "0.1.0"
 edition = "2024"
+description = "Lighting controller for the Royal Kludge RK65 keyboard"
+license = "MIT"
+repository = "https://github.com/melihgurlek/rklight"
 
 [dependencies]
 anyhow = "1.0.105"
