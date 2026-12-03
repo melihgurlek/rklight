@@ -12,6 +12,8 @@
   <img alt="License" src="https://img.shields.io/badge/license-MIT-blue">
 </p>
 
+<p align="center"><img src="docs/screenshot.png" width="440" alt="rklight window: a glowing RK65 preview, an effect filmstrip, colour swatches, hue and saturation bars, brightness and speed"></p>
+
 ---
 
 ## Why
@@ -30,7 +32,7 @@ closing the app, unplugging and rebooting, even on another computer.
 - Name the effects as you discover them (RK doesn't publish their names)
 - Backs up your original settings the first time it connects, with one-click restore
 - Reconnects on its own when you unplug and replug the keyboard
-- About 30 MB of memory with the window open, nothing when closed
+- About 35 MB of memory with the window open, no CPU while idle, nothing when closed
 
 ## Built to protect your keyboard
 

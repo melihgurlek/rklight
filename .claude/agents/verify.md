@@ -16,8 +16,10 @@ You verify the rklight project in ~/Code/rklight. Never edit files. Report what 
 4. Write check, at most once per run since each set is a flash write: note the current status,
    run `rklight set` with the same values, and confirm it prints "Already set; nothing written."
    Do not change any value on the keyboard.
-5. GUI: run `./target/release/rklight &` and take a screenshot with
-   `spectacle -b -n -a -o /tmp/claude-rklight.png` (KDE), view it, then kill the process and delete
-   the screenshot. "Working" = a coloured preview card at the top showing the current effect, hue,
-   saturation, brightness and speed bars, the effect picker, profiles, and no error text. Do not
-   click anything that changes the lighting.
+5. GUI: `RKLIGHT_SCREENSHOT=/tmp/claude-rklight.ppm ./target/release/rklight` renders the window,
+   saves it and exits (it captures only its own window). Convert with
+   `magick /tmp/claude-rklight.ppm /tmp/claude-rklight.png`, view the PNG, then delete both files.
+   "Working" = a keyboard preview glowing in the current colour, an effect filmstrip with the
+   current number highlighted, colour swatches, hue/saturation bars, Brightness and Speed bars,
+   the "Save current as…" field and "Restore original lighting" at the bottom, nothing overlapping.
+   Never click anything in a live window: each change is a flash write.
