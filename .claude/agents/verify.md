@@ -21,5 +21,6 @@ You verify the rklight project in ~/Code/rklight. Never edit files. Report what 
    `magick /tmp/claude-rklight.ppm /tmp/claude-rklight.png`, view the PNG, then delete both files.
    "Working" = a keyboard preview glowing in the current colour, an effect filmstrip with the
    current number highlighted, colour swatches, hue/saturation bars, Brightness and Speed bars,
-   the "Save current as…" field and "Restore original lighting" at the bottom, nothing overlapping.
+   an "Original" chip first in the profile row, the "Save current as…" field at the bottom,
+   nothing overlapping or cut off at the window edge.
    Never click anything in a live window: each change is a flash write.
