@@ -49,7 +49,7 @@ const SWATCHES: &[(&str, f32, f32)] = &[
     ("White", 0.0, 0.0),
 ];
 
-/// RK65 layout: (legend, width in key units), 15 units per row.
+/// RK65 layout: (legend, width in key units), 16 units per row.
 const LAYOUT: [&[(&str, f32)]; 5] = [
     &[("Esc", 1.), ("1", 1.), ("2", 1.), ("3", 1.), ("4", 1.), ("5", 1.), ("6", 1.), ("7", 1.), ("8", 1.), ("9", 1.), ("0", 1.), ("-", 1.), ("=", 1.), ("Bksp", 2.), ("PgUp", 1.)],
     &[("Tab", 1.5), ("Q", 1.), ("W", 1.), ("E", 1.), ("R", 1.), ("T", 1.), ("Y", 1.), ("U", 1.), ("I", 1.), ("O", 1.), ("P", 1.), ("[", 1.), ("]", 1.), ("\\", 1.5), ("PgDn", 1.)],
@@ -196,6 +196,9 @@ struct App {
     new_profile: String,
     effect_name: String,
     scroll: f32,
+    /// Height of everything but the gaps, measured last frame.
+    content_h: f32,
+    fitted: bool,
 }
 
 impl App {
@@ -214,6 +217,8 @@ impl App {
             new_profile: String::new(),
             effect_name: String::new(),
             scroll: 0.0,
+            content_h: 0.0,
+            fitted: false,
         };
         app.connect();
         app.profile = app.cfg.profiles.iter().find(|(_, l)| **l == app.draft).map(|(n, _)| n.clone());
@@ -311,6 +316,23 @@ fn spawn_watcher(present: Arc<AtomicBool>, ctx: egui::Context) {
 
 // ---------- drawing pieces ----------
 
+/// Shortens `text` with an ellipsis until it fits `max_w`.
+fn elide(p: &egui::Painter, text: &str, font: &FontId, max_w: f32) -> String {
+    let fits = |t: &str| p.layout_no_wrap(t.to_string(), font.clone(), TEXT).size().x <= max_w;
+    if fits(text) {
+        return text.to_string();
+    }
+    let mut chars: Vec<char> = text.chars().collect();
+    while !chars.is_empty() {
+        chars.pop();
+        let t: String = chars.iter().collect::<String>().trim_end().to_string() + "…";
+        if fits(&t) {
+            return t;
+        }
+    }
+    "…".into()
+}
+
 fn keyboard(ui: &mut egui::Ui, l: &Lighting, on: bool) {
     let w = ui.available_width();
     let (pad, gap, key_h) = (14.0, 3.0, 21.0);
@@ -326,7 +348,7 @@ fn keyboard(ui: &mut egui::Ui, l: &Lighting, on: bool) {
         p.add(RectShape::filled(glow, 20, hsla(hue, sat, 55.0, 0.06 + 0.16 * b)).with_blur_width(50.0));
     }
 
-    let unit = (w - pad * 2.0 + gap) / 15.0;
+    let unit = (w - pad * 2.0 + gap) / 16.0;
     let energy = 0.2 + 0.8 * b;
     let lum = 58.0 + (100.0 - sat) * 0.3;
     let legend_font = FontId::monospace(7.0);
@@ -506,7 +528,13 @@ impl App {
         ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
         let on = self.kb.is_some();
         let acc = accent(&self.draft);
-        let gap = ((ui.available_height() - 520.0) / 5.0).clamp(10.0, 32.0);
+        // Spread the spare height evenly over the gaps, using the content
+        // height measured last frame (first frame: a default gap, then the
+        // window is resized to fit).
+        const GAPS: f32 = 3.6; // 0.6 under the header + 3 between sections
+        let top = ui.cursor().top();
+        let avail = ui.available_height();
+        let gap = if self.content_h > 0.0 { ((avail - self.content_h) / GAPS).clamp(8.0, 48.0) } else { 20.0 };
 
         // Header.
         ui.horizontal(|ui| {
@@ -538,22 +566,16 @@ impl App {
         ui.add_space(gap);
         self.profiles(ui, &acc);
 
-        // Footer.
-        ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
-            let can = self.cfg.original.is_some_and(|o| o != self.draft);
-            let color = if can { MUTED } else { Color32::from_rgb(0x4A, 0x4D, 0x54) };
-            let r = ui.add_enabled(can, egui::Label::new(egui::RichText::new("Restore original lighting").size(11.5).color(color)).sense(Sense::click()));
-            if r.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            if r.clicked() {
-                if let Some(o) = self.cfg.original {
-                    self.write(o);
-                    self.profile = None;
-                    self.sync_effect_name();
-                }
-            }
-        });
+        let content = ui.cursor().top() - top - GAPS * gap;
+        if (content - self.content_h).abs() > 0.5 {
+            self.content_h = content;
+            ui.ctx().request_repaint();
+        }
+        if !self.fitted {
+            self.fitted = true;
+            let h = content + GAPS * 20.0 + 32.0; // 16 px margin top and bottom
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(440.0, h)));
+        }
 
         if self.pending.is_some() {
             ui.ctx().request_repaint_after(Duration::from_millis(60));
@@ -579,8 +601,6 @@ impl App {
 
     fn effects(&mut self, ui: &mut egui::Ui, acc: &Accent) {
         let cur = self.draft.effect as i32;
-        let (hue, sat) = (hue_deg(&self.draft), sat_pct(&self.draft));
-        let lum = 58.0 + (100.0 - sat) * 0.3;
         let mut go = None;
 
         // Filmstrip row: ‹ tiles ›
@@ -604,15 +624,16 @@ impl App {
                 let p = ui.painter();
                 let (bg, line) = if center { (acc.bg, Stroke::new(1.5, acc.line)) } else if resp.hovered() { (RAISED, Stroke::new(1.0, Color32::from_rgb(0x30, 0x32, 0x39))) } else { (PANEL, Stroke::new(1.0, LINE)) };
                 p.rect(r, 12, bg.gamma_multiply(fade), Stroke::new(line.width, line.color.gamma_multiply(fade)), StrokeKind::Inside);
-                let sw = Rect::from_min_size(r.min + Vec2::new(6.0, 6.0), Vec2::new(r.width() - 12.0, if center { 18.0 } else { 14.0 }));
-                p.rect_filled(sw, 5, hsla(hue, sat, lum, if center { 1.0 } else { 0.55 } * fade));
-                let named = self.cfg.effect_names.contains_key(&(n as u8));
+                // Number on top, name (or "unnamed") below: the tile says
+                // what the effect is, not a colour it may not even use.
                 let num_color = if center { acc.fg } else { Color32::from_rgb(0x9A, 0x9E, 0xA6).gamma_multiply(fade) };
-                p.text(Pos2::new(r.left() + 7.0, r.bottom() - 6.0), Align2::LEFT_BOTTOM, format!("{n:02}"), FontId::monospace(if center { 12.0 } else { 10.5 }), num_color);
-                if named {
-                    // A small dot marks effects you've named.
-                    p.circle_filled(Pos2::new(r.right() - 9.0, r.bottom() - 10.0), 2.5, num_color);
-                }
+                p.text(r.left_top() + Vec2::new(8.0, 7.0), Align2::LEFT_TOP, format!("{n:02}"), FontId::monospace(if center { 15.0 } else { 12.0 }), num_color);
+                let name_font = FontId::proportional(if center { 11.0 } else { 9.5 });
+                let (name, color) = match self.cfg.effect_names.get(&(n as u8)) {
+                    Some(name) => (elide(p, name, &name_font, r.width() - 14.0), if center { TEXT } else { Color32::from_rgb(0xB8, 0xBB, 0xC2).gamma_multiply(fade) }),
+                    None => ("unnamed".to_string(), Color32::from_rgb(0x5E, 0x61, 0x68).gamma_multiply(fade)),
+                };
+                p.text(Pos2::new(r.left() + 8.0, r.bottom() - 7.0), Align2::LEFT_BOTTOM, name, name_font, color);
                 let hover = match self.cfg.effect_names.get(&(n as u8)) {
                     Some(name) => format!("{n} · {name}"),
                     None => format!("Effect {n}"),
@@ -713,7 +734,8 @@ impl App {
 
             // Hue and saturation, with a readout.
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("Colour").size(11.5).color(MUTED));
+                ui.label(egui::RichText::new("Colour").size(11.5).color(MUTED))
+                    .on_hover_text("Some effects use their own built-in colours and ignore this setting. Effect 1 (solid) always shows it.");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let txt = format!("{:.0}° · {:.0}%", hue_deg(&self.draft), sat_pct(&self.draft));
                     ui.label(egui::RichText::new(txt).monospace().size(11.0).color(MUTED));
@@ -745,6 +767,36 @@ impl App {
         let mut delete = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+            // "Original" is the first-run backup, shown as a permanent profile.
+            if let Some(orig) = self.cfg.original {
+                let active = orig == self.draft;
+                let galley = ui.painter().layout_no_wrap("Original".into(), FontId::proportional(12.5), TEXT);
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(galley.size().x + 40.0, 30.0), Sense::click());
+                let (bg, line, fg) = if active {
+                    (acc.bg, acc.line, acc.fg)
+                } else if resp.hovered() {
+                    (RAISED, Color32::from_rgb(0x30, 0x32, 0x39), TEXT)
+                } else {
+                    (PANEL, LINE, Color32::from_rgb(0xB8, 0xBB, 0xC2))
+                };
+                let p = ui.painter();
+                p.rect(r, 15, bg, Stroke::new(1.0, line), StrokeKind::Inside);
+                // Small restore arrow.
+                let c = Pos2::new(r.left() + 15.0, r.center().y);
+                let arc: Vec<Pos2> = (0..=12).map(|i| {
+                    let a = std::f32::consts::PI * (0.25 + 1.5 * i as f32 / 12.0);
+                    c + Vec2::new(a.cos(), -a.sin()) * 4.5
+                }).collect();
+                p.add(egui::Shape::line(arc.clone(), Stroke::new(1.3, fg)));
+                let tip = arc[12];
+                p.line_segment([tip, tip + Vec2::new(-2.8, 0.4)], Stroke::new(1.3, fg));
+                p.line_segment([tip, tip + Vec2::new(0.3, -2.8)], Stroke::new(1.3, fg));
+                p.galley(Pos2::new(r.left() + 26.0, r.center().y - galley.size().y / 2.0), galley, fg);
+                let tip_text = format!("The lighting your keyboard had before rklight: effect {}, brightness {}%", orig.effect, (orig.brightness as u32 * 100 + 127) / 255);
+                if resp.on_hover_text(tip_text).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !active {
+                    apply = Some((String::new(), orig));
+                }
+            }
             for (name, l) in &self.cfg.profiles {
                 let active = self.profile.as_deref() == Some(name.as_str());
                 let dirty = active && *l != self.draft;
@@ -814,7 +866,7 @@ impl App {
 
         if let Some((name, l)) = apply {
             self.write(l);
-            self.profile = Some(name);
+            self.profile = (!name.is_empty()).then_some(name);
             self.sync_effect_name();
         }
         if let Some(name) = delete {
