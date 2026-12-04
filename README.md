@@ -78,13 +78,13 @@ run on the keyboard's LEDs. Type in the window or click a key to see the effects
 typing.
 
 Effects 0 to 44 are stock QMK effects in QMK's order; 45 is RK's own and lights only WASD and the
-arrow keys.
+arrow keys in green.
 
 | Effects | Uses your colour |
 | --- | --- |
-| 1 Solid, 2 Alphas Mods, 45 WASD and Arrows (assumed), 3–4 Gradients, 5 Breathing, 6–11 Bands, 23 Raindrops, 25–27 Hue Breathing/Pendulum/Wave, 30 Pixel Fractal, 33–40 Solid Reactive, 43–44 Solid Splash | Yes |
+| 1 Solid, 2 Alphas Mods, 3–4 Gradients, 5 Breathing, 6–11 Bands, 23 Raindrops, 25–27 Hue Breathing/Pendulum/Wave, 30 Pixel Fractal, 33–40 Solid Reactive, 43–44 Solid Splash | Yes |
 | 20 Dual Beacon, 41–42 Splash | Partly |
-| 12–19 Cycles and Chevron, 21–22 Rainbow Beacon/Pinwheels, 24 Jellybean, 28–29 Pixel Rain/Flow, 31 Typing Heatmap, 32 Digital Rain | No, own colours |
+| 12–19 Cycles and Chevron, 21–22 Rainbow Beacon/Pinwheels, 24 Jellybean, 28–29 Pixel Rain/Flow, 31 Typing Heatmap, 32 Digital Rain, 45 WASD and Arrows (green) | No, own colours |
 
 Profiles work well with KDE shortcuts: in System Settings → Shortcuts → Custom Shortcuts, add a
 command such as `rklight profile apply Gaming`.

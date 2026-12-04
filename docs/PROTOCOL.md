@@ -52,7 +52,7 @@ RK publishes the R65 firmware source: [hangshengkeji/qmk_firmware, keyboards/rk/
 It enables 43 stock QMK effects, so effect numbers follow QMK's `rgb_matrix_effects.inc` order with
 the disabled ones skipped: 0 off, 1 Solid Color, 2 Alphas Mods … 44 Solid Multisplash. 45 is not
 in the source; RK's VIA file calls it "Close All", and on the keyboard it lights only WASD and the
-arrow keys.
+arrow keys, always green.
 
 The published LED map's x/y step along the LED chain (which starts at the left Alt and snakes up
 the board) instead of following the keys. The `E481` keyboard doesn't behave that way: Cycle Left
