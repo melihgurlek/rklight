@@ -69,7 +69,7 @@ const SHORT: [&str; 46] = [
     "Spiral S", "Spiral V", "Cycle", "Cycle ↔", "Cycle ↕", "Chevron", "Out-in", "Out-in ×2", "Pinwheel", "Spiral",
     "Beacon ×2", "Beacon", "Pinwheels", "Raindrop", "Jellybean", "Hue bre.", "Pendulum", "Hue wave", "Px rain", "Px flow",
     "Px fractal", "Heatmap", "Dig. rain", "Simple", "Reactive", "Wide", "Wide ×", "Cross", "Cross ×", "Nexus",
-    "Nexus ×", "Splash", "Splash ×", "S. splash", "S. spl. ×", "RK's own",
+    "Nexus ×", "Splash", "Splash ×", "S. splash", "S. spl. ×", "WASD",
 ];
 
 /// The LED a drawn key shows: its own, or its stand-in's (see LAYOUT).
@@ -704,12 +704,6 @@ impl App {
                 p.rect_stroke(r, 5, Stroke::new(1.0, Color32::from_white_alpha(20)), StrokeKind::Inside);
                 p.text(r.center(), Align2::CENTER_CENTER, legend, legend_font.clone(), Color32::from_white_alpha(35));
             }
-        }
-        if on && !info.known {
-            let msg = p.layout_no_wrap("RK's own effect: not in their published source, so no preview".into(), FontId::proportional(11.5), TEXT);
-            let pill = Rect::from_center_size(card.center(), msg.size() + Vec2::new(28.0, 14.0));
-            p.rect_filled(pill, (pill.height() / 2.0) as u8, Color32::from_black_alpha(200));
-            p.galley(pill.center() - msg.size() / 2.0, msg, TEXT);
         }
         // Animate while the window has focus; a still effect needs no frames.
         let still = matches!(l.effect, 0..=4 | 45);

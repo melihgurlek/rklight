@@ -51,9 +51,10 @@ RK publishes the R65 firmware source: [hangshengkeji/qmk_firmware, keyboards/rk/
 (written for USB ID `342D:E453`; RK's official VIA file for `E481` lists the same effects).
 It enables 43 stock QMK effects, so effect numbers follow QMK's `rgb_matrix_effects.inc` order with
 the disabled ones skipped: 0 off, 1 Solid Color, 2 Alphas Mods … 44 Solid Multisplash. 45 is not
-in the source; RK's VIA file calls it "Close All".
+in the source; RK's VIA file calls it "Close All", and on the keyboard it lights only WASD and the
+arrow keys.
 
-The LED map's x/y are not key positions: they step 16 units along the LED chain, which starts at
-the left Alt and snakes up the board. Every position-based effect uses those coordinates.
-`src/effects.rs` ports the effects and the map.
-
+The published LED map's x/y step along the LED chain (which starts at the left Alt and snakes up
+the board) instead of following the keys. The `E481` keyboard doesn't behave that way: Cycle Left
+Right sweeps left to right and Cycle Up Down top to bottom, so its firmware uses key positions.
+`src/effects.rs` keeps the published chain order and puts each LED at its key's position.

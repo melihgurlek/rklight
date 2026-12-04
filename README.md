@@ -74,15 +74,15 @@ rklight name-effect 1 Solid                       # your own name for an effect
 
 The window previews each effect as the keyboard runs it: the effect code is a Rust port of RK's
 published R65 firmware ([hangshengkeji/qmk_firmware](https://github.com/hangshengkeji/qmk_firmware/tree/master/keyboards/rk/R65)),
-run on the keyboard's own LED map. Type in the window or click a key to see the effects that react
-to typing. RK's LED coordinates follow the wiring rather than the key positions, so "left to right"
-waves zig-zag across the board, on the keyboard too.
+run on the keyboard's LEDs. Type in the window or click a key to see the effects that react to
+typing.
 
-Effects 0 to 44 are stock QMK effects in QMK's order; 45 is RK's own and has no preview.
+Effects 0 to 44 are stock QMK effects in QMK's order; 45 is RK's own and lights only WASD and the
+arrow keys.
 
 | Effects | Uses your colour |
 | --- | --- |
-| 1 Solid, 2 Alphas Mods, 3–4 Gradients, 5 Breathing, 6–11 Bands, 23 Raindrops, 25–27 Hue Breathing/Pendulum/Wave, 30 Pixel Fractal, 33–40 Solid Reactive, 43–44 Solid Splash | Yes |
+| 1 Solid, 2 Alphas Mods, 45 WASD and Arrows (assumed), 3–4 Gradients, 5 Breathing, 6–11 Bands, 23 Raindrops, 25–27 Hue Breathing/Pendulum/Wave, 30 Pixel Fractal, 33–40 Solid Reactive, 43–44 Solid Splash | Yes |
 | 20 Dual Beacon, 41–42 Splash | Partly |
 | 12–19 Cycles and Chevron, 21–22 Rainbow Beacon/Pinwheels, 24 Jellybean, 28–29 Pixel Rain/Flow, 31 Typing Heatmap, 32 Digital Rain | No, own colours |
 

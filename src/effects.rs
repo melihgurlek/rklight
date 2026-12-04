@@ -5,11 +5,12 @@
 //! Notes on fidelity:
 //! - The fork never defines FASTLED_SCALE8_FIXED, so scale8/scale16by8 use the old, non-"fixed" maths
 //!   (scale8(255, 255) == 254).
-//! - RK's LED x/y are not physical positions; they step through the chain order on a 16 px grid. They are used as given.
+//! - RK's published LED x/y step through the chain order; the E481 keyboard behaves as if they were key positions, so LEDS uses those.
 //! - QMK renders 66 LEDs in chunks of RGB_MATRIX_LED_PROCESS_LIMIT = (66 + 4) / 5 = 14 per call, five calls per frame,
 //!   all sharing one latched g_rgb_timer. Per-chunk effects (raindrops, pixel flow...) are ported with that structure.
 //! - Effect numbering follows rgb_matrix_effects.inc filtered by the enabled animations in keyboard.json.
-//!   45 is RK's own "Close All" and is not in the source; it renders black.
+//!   45 is RK's own ("Close All" in their VIA file) and is not in the source: on the keyboard it lights
+//!   only WASD and the arrow keys.
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Colour {
@@ -30,12 +31,10 @@ pub struct Info {
     pub reactive: bool,
     /// The speed setting changes the output.
     pub speed: bool,
-    /// False only for effect 45, which is not in the source.
-    pub known: bool,
 }
 
 const fn inf(name: &'static str, colour: Colour, reactive: bool, speed: bool) -> Info {
-    Info { name, colour, reactive, speed, known: true }
+    Info { name, colour, reactive, speed }
 }
 
 pub const MAX_EFFECT: u8 = 45;
@@ -87,13 +86,14 @@ const INFOS: [Info; 46] = [
     inf("Multisplash", Colour::Partly, true, true),
     inf("Solid Splash", Colour::Follows, true, true),
     inf("Solid Multisplash", Colour::Follows, true, true),
-    Info { name: "Close All", colour: Colour::None, reactive: false, speed: false, known: false },
+    // RK's own; seen on the keyboard, not in the source. Assumed to use the colour setting.
+    inf("WASD and Arrows", Colour::Follows, false, false),
 ];
 
 /// `effect > 45` is treated as 45.
 pub fn info(effect: u8) -> Info {
     let i = &INFOS[effect.min(MAX_EFFECT) as usize];
-    Info { name: i.name, colour: i.colour, reactive: i.reactive, speed: i.speed, known: i.known }
+    Info { name: i.name, colour: i.colour, reactive: i.reactive, speed: i.speed }
 }
 
 pub struct Led {
@@ -104,30 +104,32 @@ pub struct Led {
     pub flags: u8,
 }
 
-/// The 66 LEDs in chain order (keyboards/rk/R65/ansi/keyboard.json).
+/// The 66 LEDs in chain order (keyboards/rk/R65/ansi/keyboard.json), with x/y at the keys' real
+/// positions: the published map steps along the chain instead, but the E481 board's effects follow
+/// the key layout (Cycle Left Right sweeps left to right on it), as QMK's own maps do.
 pub const LEDS: [Led; 66] = [
-    Led { row: 4, col: 2, x: 0, y: 0, flags: 4 }, Led { row: 4, col: 1, x: 16, y: 0, flags: 4 }, Led { row: 4, col: 0, x: 32, y: 0, flags: 4 },
-    Led { row: 3, col: 0, x: 48, y: 0, flags: 4 }, Led { row: 3, col: 1, x: 64, y: 0, flags: 4 }, Led { row: 3, col: 2, x: 80, y: 0, flags: 4 },
-    Led { row: 3, col: 3, x: 96, y: 0, flags: 4 }, Led { row: 3, col: 4, x: 112, y: 0, flags: 4 }, Led { row: 3, col: 5, x: 128, y: 0, flags: 4 },
-    Led { row: 3, col: 6, x: 144, y: 0, flags: 4 }, Led { row: 3, col: 7, x: 160, y: 0, flags: 4 }, Led { row: 3, col: 8, x: 176, y: 0, flags: 4 },
-    Led { row: 3, col: 9, x: 192, y: 0, flags: 4 }, Led { row: 3, col: 10, x: 208, y: 0, flags: 4 }, Led { row: 3, col: 11, x: 0, y: 16, flags: 4 },
-    Led { row: 3, col: 13, x: 16, y: 16, flags: 4 }, Led { row: 2, col: 13, x: 32, y: 16, flags: 4 }, Led { row: 2, col: 11, x: 48, y: 16, flags: 4 },
-    Led { row: 2, col: 10, x: 64, y: 16, flags: 4 }, Led { row: 2, col: 9, x: 80, y: 16, flags: 4 }, Led { row: 2, col: 8, x: 96, y: 16, flags: 4 },
-    Led { row: 2, col: 7, x: 112, y: 16, flags: 4 }, Led { row: 2, col: 6, x: 128, y: 16, flags: 4 }, Led { row: 2, col: 5, x: 144, y: 16, flags: 4 },
-    Led { row: 2, col: 4, x: 160, y: 16, flags: 4 }, Led { row: 2, col: 3, x: 176, y: 16, flags: 4 }, Led { row: 2, col: 2, x: 192, y: 16, flags: 4 },
-    Led { row: 2, col: 1, x: 208, y: 16, flags: 4 }, Led { row: 2, col: 0, x: 224, y: 16, flags: 4 }, Led { row: 1, col: 0, x: 0, y: 32, flags: 4 },
-    Led { row: 1, col: 1, x: 16, y: 32, flags: 4 }, Led { row: 1, col: 2, x: 32, y: 32, flags: 4 }, Led { row: 1, col: 3, x: 48, y: 32, flags: 4 },
-    Led { row: 1, col: 4, x: 64, y: 32, flags: 4 }, Led { row: 1, col: 5, x: 80, y: 32, flags: 4 }, Led { row: 1, col: 6, x: 96, y: 32, flags: 4 },
-    Led { row: 1, col: 7, x: 112, y: 32, flags: 4 }, Led { row: 1, col: 8, x: 128, y: 32, flags: 4 }, Led { row: 1, col: 9, x: 144, y: 32, flags: 4 },
-    Led { row: 1, col: 10, x: 160, y: 32, flags: 4 }, Led { row: 1, col: 11, x: 176, y: 32, flags: 4 }, Led { row: 1, col: 12, x: 208, y: 32, flags: 4 },
-    Led { row: 1, col: 13, x: 224, y: 32, flags: 4 }, Led { row: 0, col: 13, x: 0, y: 48, flags: 4 }, Led { row: 0, col: 12, x: 16, y: 48, flags: 4 },
-    Led { row: 0, col: 11, x: 32, y: 48, flags: 4 }, Led { row: 0, col: 10, x: 48, y: 48, flags: 4 }, Led { row: 0, col: 9, x: 64, y: 48, flags: 4 },
-    Led { row: 0, col: 8, x: 80, y: 48, flags: 4 }, Led { row: 0, col: 7, x: 96, y: 48, flags: 4 }, Led { row: 0, col: 6, x: 112, y: 48, flags: 4 },
-    Led { row: 0, col: 5, x: 128, y: 48, flags: 4 }, Led { row: 0, col: 4, x: 144, y: 48, flags: 4 }, Led { row: 0, col: 3, x: 160, y: 48, flags: 4 },
-    Led { row: 0, col: 2, x: 176, y: 48, flags: 4 }, Led { row: 0, col: 1, x: 208, y: 48, flags: 4 }, Led { row: 0, col: 0, x: 224, y: 48, flags: 4 },
-    Led { row: 1, col: 14, x: 0, y: 64, flags: 4 }, Led { row: 2, col: 14, x: 16, y: 64, flags: 4 }, Led { row: 3, col: 14, x: 32, y: 64, flags: 4 },
-    Led { row: 4, col: 14, x: 80, y: 64, flags: 4 }, Led { row: 4, col: 13, x: 128, y: 64, flags: 4 }, Led { row: 4, col: 11, x: 144, y: 64, flags: 4 },
-    Led { row: 4, col: 9, x: 176, y: 64, flags: 4 }, Led { row: 4, col: 8, x: 208, y: 64, flags: 4 }, Led { row: 4, col: 5, x: 224, y: 64, flags: 4 },
+    Led { row: 4, col: 2, x: 39, y: 64, flags: 4 }, Led { row: 4, col: 1, x: 21, y: 64, flags: 4 }, Led { row: 4, col: 0, x: 2, y: 64, flags: 4 },
+    Led { row: 3, col: 0, x: 9, y: 48, flags: 4 }, Led { row: 3, col: 1, x: 34, y: 48, flags: 4 }, Led { row: 3, col: 2, x: 49, y: 48, flags: 4 },
+    Led { row: 3, col: 3, x: 63, y: 48, flags: 4 }, Led { row: 3, col: 4, x: 78, y: 48, flags: 4 }, Led { row: 3, col: 5, x: 93, y: 48, flags: 4 },
+    Led { row: 3, col: 6, x: 108, y: 48, flags: 4 }, Led { row: 3, col: 7, x: 123, y: 48, flags: 4 }, Led { row: 3, col: 8, x: 138, y: 48, flags: 4 },
+    Led { row: 3, col: 9, x: 153, y: 48, flags: 4 }, Led { row: 3, col: 10, x: 168, y: 48, flags: 4 }, Led { row: 3, col: 11, x: 189, y: 48, flags: 4 },
+    Led { row: 3, col: 13, x: 209, y: 48, flags: 4 }, Led { row: 2, col: 13, x: 200, y: 32, flags: 4 }, Led { row: 2, col: 11, x: 175, y: 32, flags: 4 },
+    Led { row: 2, col: 10, x: 161, y: 32, flags: 4 }, Led { row: 2, col: 9, x: 146, y: 32, flags: 4 }, Led { row: 2, col: 8, x: 131, y: 32, flags: 4 },
+    Led { row: 2, col: 7, x: 116, y: 32, flags: 4 }, Led { row: 2, col: 6, x: 101, y: 32, flags: 4 }, Led { row: 2, col: 5, x: 86, y: 32, flags: 4 },
+    Led { row: 2, col: 4, x: 71, y: 32, flags: 4 }, Led { row: 2, col: 3, x: 56, y: 32, flags: 4 }, Led { row: 2, col: 2, x: 41, y: 32, flags: 4 },
+    Led { row: 2, col: 1, x: 26, y: 32, flags: 4 }, Led { row: 2, col: 0, x: 6, y: 32, flags: 4 }, Led { row: 1, col: 0, x: 4, y: 16, flags: 4 },
+    Led { row: 1, col: 1, x: 22, y: 16, flags: 4 }, Led { row: 1, col: 2, x: 37, y: 16, flags: 4 }, Led { row: 1, col: 3, x: 52, y: 16, flags: 4 },
+    Led { row: 1, col: 4, x: 67, y: 16, flags: 4 }, Led { row: 1, col: 5, x: 82, y: 16, flags: 4 }, Led { row: 1, col: 6, x: 97, y: 16, flags: 4 },
+    Led { row: 1, col: 7, x: 112, y: 16, flags: 4 }, Led { row: 1, col: 8, x: 127, y: 16, flags: 4 }, Led { row: 1, col: 9, x: 142, y: 16, flags: 4 },
+    Led { row: 1, col: 10, x: 157, y: 16, flags: 4 }, Led { row: 1, col: 11, x: 172, y: 16, flags: 4 }, Led { row: 1, col: 12, x: 187, y: 16, flags: 4 },
+    Led { row: 1, col: 13, x: 205, y: 16, flags: 4 }, Led { row: 0, col: 13, x: 202, y: 0, flags: 4 }, Led { row: 0, col: 12, x: 179, y: 0, flags: 4 },
+    Led { row: 0, col: 11, x: 164, y: 0, flags: 4 }, Led { row: 0, col: 10, x: 149, y: 0, flags: 4 }, Led { row: 0, col: 9, x: 134, y: 0, flags: 4 },
+    Led { row: 0, col: 8, x: 119, y: 0, flags: 4 }, Led { row: 0, col: 7, x: 105, y: 0, flags: 4 }, Led { row: 0, col: 6, x: 90, y: 0, flags: 4 },
+    Led { row: 0, col: 5, x: 75, y: 0, flags: 4 }, Led { row: 0, col: 4, x: 60, y: 0, flags: 4 }, Led { row: 0, col: 3, x: 45, y: 0, flags: 4 },
+    Led { row: 0, col: 2, x: 30, y: 0, flags: 4 }, Led { row: 0, col: 1, x: 15, y: 0, flags: 4 }, Led { row: 0, col: 0, x: 0, y: 0, flags: 4 },
+    Led { row: 1, col: 14, x: 224, y: 16, flags: 4 }, Led { row: 2, col: 14, x: 224, y: 32, flags: 4 }, Led { row: 3, col: 14, x: 224, y: 48, flags: 4 },
+    Led { row: 4, col: 14, x: 224, y: 64, flags: 4 }, Led { row: 4, col: 13, x: 209, y: 64, flags: 4 }, Led { row: 4, col: 11, x: 194, y: 64, flags: 4 },
+    Led { row: 4, col: 9, x: 170, y: 64, flags: 4 }, Led { row: 4, col: 8, x: 151, y: 64, flags: 4 }, Led { row: 4, col: 5, x: 95, y: 64, flags: 4 },
 ];
 
 pub struct Params {
@@ -833,7 +835,18 @@ impl Sim {
                 self.run_splash(s, p, iter, solid_splash_math)
             }
             44 => self.run_splash(0, p, iter, solid_splash_math),
-            // 0 (RGB_MATRIX_NONE) and 45 ("Close All", unknown): black
+            // RK's own: WASD and the arrows in your colour, the rest off.
+            45 => {
+                const KEYS: [(u8, u8); 8] = [(1, 2), (2, 1), (2, 2), (2, 3), (3, 13), (4, 11), (4, 13), (4, 14)];
+                let (min, max) = Self::limits(iter);
+                let rgb = hsv_to_rgb(cfg(p));
+                for i in min..max {
+                    let lit = KEYS.contains(&(LEDS[i].row, LEDS[i].col));
+                    self.set(i, if lit { rgb } else { [0; 3] });
+                }
+                max < N
+            }
+            // 0 (RGB_MATRIX_NONE): black
             _ => {
                 if init {
                     self.set_all([0; 3]);
@@ -1164,9 +1177,8 @@ mod tests {
         assert_eq!(info(12).name, "Cycle All");
         assert_eq!(info(31).name, "Typing Heatmap");
         assert_eq!(info(44).name, "Solid Multisplash");
-        assert!(!info(45).known);
-        assert!(!info(200).known);
-        assert!((0..45).all(|e| info(e).known));
+        assert_eq!(info(45).name, "WASD and Arrows");
+        assert_eq!(info(200).name, "WASD and Arrows");
     }
 
     #[test]
@@ -1180,13 +1192,18 @@ mod tests {
     }
 
     #[test]
-    fn off_and_close_all_are_black() {
-        for e in [0u8, 45, 99] {
-            let mut sim = Sim::new();
-            sim.frame(&params(1), 100);
-            let out = sim.frame(&params(e), 300);
-            assert!(out.iter().all(|&c| c == [0, 0, 0]), "effect {e}");
-        }
+    fn off_is_black() {
+        let mut sim = Sim::new();
+        sim.frame(&params(1), 100);
+        let out = sim.frame(&params(0), 300);
+        assert!(out.iter().all(|&c| c == [0, 0, 0]));
+    }
+
+    #[test]
+    fn wasd_and_arrows_lights_eight_keys() {
+        let mut sim = Sim::new();
+        let out = sim.frame(&params(45), 100);
+        assert_eq!(out.iter().filter(|&&c| c != [0, 0, 0]).count(), 8);
     }
 
     #[test]
@@ -1200,11 +1217,13 @@ mod tests {
     }
 
     #[test]
-    fn cycle_left_right_uses_the_chain_grid() {
+    fn cycle_left_right_sweeps_across_the_keys() {
         let mut sim = Sim::new();
         let out = sim.frame(&params(13), 500);
-        assert_eq!((LEDS[0].x, LEDS[1].x), (0, 16));
-        assert_ne!(out[0], out[1]);
+        let led = |r: u8, c: u8| LEDS.iter().position(|l| (l.row, l.col) == (r, c)).unwrap();
+        // Keys at the same x share a colour; along a row it changes (Esc vs Backspace).
+        assert!(out.iter().zip(&LEDS).all(|(c, l)| LEDS.iter().zip(&out).filter(|(m, _)| m.x == l.x).all(|(_, d)| d == c)));
+        assert_ne!(out[led(0, 0)], out[led(0, 13)]);
     }
 
     #[test]

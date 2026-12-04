@@ -11,8 +11,8 @@
 
 - [x] Effects come from RK's public QMK source (hangshengkeji/qmk_firmware, keyboards/rk/R65): stock QMK effects in QMK's order, so no hand catalogue needed. The walkthrough and `rklight catalogue` are gone
 - [x] Preview runs the real effect math (src/effects.rs) on RK's LED table; typing or clicking keys drives the reactive effects
-- [ ] Melih: compare the preview with the keyboard on a few effects (13 Cycle Left Right, 30 Pixel Fractal, 35 Solid Reactive Wide). The public source is for the 2024 board (E453); ours is E481
-- [ ] Melih: set effect 45 and describe it. It's RK's own ("Close All" in their VIA file) and not in the source
+- [x] Melih compared on the keyboard (2026-12-04): E481 uses key positions, not the published chain-grid coordinates; fixed. 45 lights WASD and arrows
+- [ ] Check whether 45 uses the colour setting (assumed yes)
 
 ## Next
 
