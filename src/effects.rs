@@ -10,7 +10,7 @@
 //!   all sharing one latched g_rgb_timer. Per-chunk effects (raindrops, pixel flow...) are ported with that structure.
 //! - Effect numbering follows rgb_matrix_effects.inc filtered by the enabled animations in keyboard.json.
 //!   45 is RK's own ("Close All" in their VIA file) and is not in the source: on the keyboard it lights
-//!   only WASD and the arrow keys.
+//!   only WASD and the arrow keys, in green.
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Colour {
@@ -86,8 +86,8 @@ const INFOS: [Info; 46] = [
     inf("Multisplash", Colour::Partly, true, true),
     inf("Solid Splash", Colour::Follows, true, true),
     inf("Solid Multisplash", Colour::Follows, true, true),
-    // RK's own; seen on the keyboard, not in the source. Assumed to use the colour setting.
-    inf("WASD and Arrows", Colour::Follows, false, false),
+    // RK's own; seen on the keyboard, not in the source: always green.
+    inf("WASD and Arrows", Colour::Own, false, false),
 ];
 
 /// `effect > 45` is treated as 45.
@@ -835,11 +835,11 @@ impl Sim {
                 self.run_splash(s, p, iter, solid_splash_math)
             }
             44 => self.run_splash(0, p, iter, solid_splash_math),
-            // RK's own: WASD and the arrows in your colour, the rest off.
+            // RK's own: WASD and the arrows in green at your brightness, the rest off.
             45 => {
                 const KEYS: [(u8, u8); 8] = [(1, 2), (2, 1), (2, 2), (2, 3), (3, 13), (4, 11), (4, 13), (4, 14)];
                 let (min, max) = Self::limits(iter);
-                let rgb = hsv_to_rgb(cfg(p));
+                let rgb = hsv_to_rgb(Hsv { h: 85, s: 255, v: p.val });
                 for i in min..max {
                     let lit = KEYS.contains(&(LEDS[i].row, LEDS[i].col));
                     self.set(i, if lit { rgb } else { [0; 3] });
