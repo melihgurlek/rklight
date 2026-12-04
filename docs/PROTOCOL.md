@@ -31,7 +31,7 @@ Lighting value ids:
 | id | Value | Notes |
 | --- | --- | --- |
 | 1 | brightness, 1 byte | Rounds on write: 153 reads back as 151, 154 as 153 |
-| 2 | effect, 1 byte | 0 to 45; higher values clamp to 45. 1 is solid colour. The rest are RK's own, not QMK's order |
+| 2 | effect, 1 byte | 0 to 45; higher values clamp to 45. 0 to 44 are stock QMK effects in QMK's order (see [Effects](#effects)); 45 is RK's own |
 | 3 | speed, 1 byte | |
 | 4 | colour, hue byte + saturation byte | Hue 0 to 255 maps to 0 to 360° |
 
@@ -44,3 +44,16 @@ still red. So every set is a flash write, and `09 03` (save) is never needed.
 
 RK-specific. Reads: value 1 = 7, value 2 = 4, values 3 and 4 = 0, 5 and up unsupported. Its
 meaning is unknown; rklight never writes to it.
+
+## Effects
+
+RK publishes the R65 firmware source: [hangshengkeji/qmk_firmware, keyboards/rk/R65](https://github.com/hangshengkeji/qmk_firmware/tree/master/keyboards/rk/R65)
+(written for USB ID `342D:E453`; RK's official VIA file for `E481` lists the same effects).
+It enables 43 stock QMK effects, so effect numbers follow QMK's `rgb_matrix_effects.inc` order with
+the disabled ones skipped: 0 off, 1 Solid Color, 2 Alphas Mods … 44 Solid Multisplash. 45 is not
+in the source; RK's VIA file calls it "Close All".
+
+The LED map's x/y are not key positions: they step 16 units along the LED chain, which starts at
+the left Alt and snakes up the board. Every position-based effect uses those coordinates.
+`src/effects.rs` ports the effects and the map.
+

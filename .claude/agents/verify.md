@@ -19,8 +19,13 @@ You verify the rklight project in ~/Code/rklight. Never edit files. Report what 
 5. GUI: `RKLIGHT_SCREENSHOT=/tmp/claude-rklight.ppm ./target/release/rklight` renders the window,
    saves it and exits (it captures only its own window). Convert with
    `magick /tmp/claude-rklight.ppm /tmp/claude-rklight.png`, view the PNG, then delete both files.
-   "Working" = a keyboard preview glowing in the current colour, an effect filmstrip with the
+   "Working" = a keyboard preview lit by the current effect (per-key colours; for typing-driven
+   effects, demo key presses light a few keys), an effect filmstrip with the
    current number highlighted, colour swatches, hue/saturation bars, Brightness and Speed bars,
    an "Original" chip first in the profile row, the "Save current as…" field at the bottom,
    nothing overlapping or cut off at the window edge.
    Never click anything in a live window: each change is a flash write.
+6. Effect previews without writing: `RKLIGHT_SCREENSHOT_EFFECT=N` with the screenshot variable
+   previews effect N in the window (nothing is sent to the keyboard). Check 13 (rainbow zig-zag,
+   colour note "Not used by this effect"), 35 (dark board, a few keys lit) and 45 (the "RK's own
+   effect" pill over the keys).
