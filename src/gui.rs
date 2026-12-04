@@ -17,6 +17,7 @@ use hidapi::HidApi;
 
 use crate::config::Config;
 use crate::device::{Keyboard, Lighting, MAX_EFFECT};
+use crate::effects::{self, Colour, Sim};
 
 const DEBOUNCE: Duration = Duration::from_millis(300);
 const POLL: Duration = Duration::from_secs(2);
@@ -49,14 +50,53 @@ const SWATCHES: &[(&str, f32, f32)] = &[
     ("White", 0.0, 0.0),
 ];
 
-/// RK65 layout: (legend, width in key units), 16 units per row.
-const LAYOUT: [&[(&str, f32)]; 5] = [
-    &[("Esc", 1.), ("1", 1.), ("2", 1.), ("3", 1.), ("4", 1.), ("5", 1.), ("6", 1.), ("7", 1.), ("8", 1.), ("9", 1.), ("0", 1.), ("-", 1.), ("=", 1.), ("Bksp", 2.), ("PgUp", 1.)],
-    &[("Tab", 1.5), ("Q", 1.), ("W", 1.), ("E", 1.), ("R", 1.), ("T", 1.), ("Y", 1.), ("U", 1.), ("I", 1.), ("O", 1.), ("P", 1.), ("[", 1.), ("]", 1.), ("\\", 1.5), ("PgDn", 1.)],
-    &[("Caps", 1.75), ("A", 1.), ("S", 1.), ("D", 1.), ("F", 1.), ("G", 1.), ("H", 1.), ("J", 1.), ("K", 1.), ("L", 1.), (";", 1.), ("'", 1.), ("Enter", 2.25), ("Home", 1.)],
-    &[("Shift", 2.25), ("Z", 1.), ("X", 1.), ("C", 1.), ("V", 1.), ("B", 1.), ("N", 1.), ("M", 1.), (",", 1.), (".", 1.), ("/", 1.), ("Shift", 1.75), ("↑", 1.), ("End", 1.)],
-    &[("Ctrl", 1.25), ("Win", 1.25), ("Alt", 1.25), ("", 6.25), ("Alt", 1.), ("Fn", 1.), ("Ctrl", 1.), ("←", 1.), ("↓", 1.), ("→", 1.)],
+/// RK65 layout: (legend, width in key units, matrix column), 16 units per row;
+/// the matrix row is the row index. Matrix positions come from RK's R65
+/// firmware source and pick the key's LED in the effect simulator. Two keys
+/// have no LED there (the top-right key and the right Ctrl, which the 2024
+/// board lacks), so they borrow their neighbour's: PgDn's and Fn's.
+const LAYOUT: [&[(&str, f32, u8)]; 5] = [
+    &[("Esc", 1., 0), ("1", 1., 1), ("2", 1., 2), ("3", 1., 3), ("4", 1., 4), ("5", 1., 5), ("6", 1., 6), ("7", 1., 7), ("8", 1., 8), ("9", 1., 9), ("0", 1., 10), ("-", 1., 11), ("=", 1., 12), ("Bksp", 2., 13), ("PgUp", 1., 14)],
+    &[("Tab", 1.5, 0), ("Q", 1., 1), ("W", 1., 2), ("E", 1., 3), ("R", 1., 4), ("T", 1., 5), ("Y", 1., 6), ("U", 1., 7), ("I", 1., 8), ("O", 1., 9), ("P", 1., 10), ("[", 1., 11), ("]", 1., 12), ("\\", 1.5, 13), ("PgDn", 1., 14)],
+    &[("Caps", 1.75, 0), ("A", 1., 1), ("S", 1., 2), ("D", 1., 3), ("F", 1., 4), ("G", 1., 5), ("H", 1., 6), ("J", 1., 7), ("K", 1., 8), ("L", 1., 9), (";", 1., 10), ("'", 1., 11), ("Enter", 2.25, 13), ("Home", 1., 14)],
+    &[("Shift", 2.25, 0), ("Z", 1., 1), ("X", 1., 2), ("C", 1., 3), ("V", 1., 4), ("B", 1., 5), ("N", 1., 6), ("M", 1., 7), (",", 1., 8), (".", 1., 9), ("/", 1., 10), ("Shift", 1.75, 11), ("↑", 1., 13), ("End", 1., 14)],
+    &[("Ctrl", 1.25, 0), ("Win", 1.25, 1), ("Alt", 1.25, 2), ("", 6.25, 5), ("Alt", 1., 8), ("Fn", 1., 9), ("Ctrl", 1., 9), ("←", 1., 11), ("↓", 1., 13), ("→", 1., 14)],
 ];
+
+/// Tile labels: the firmware's names shortened to fit a filmstrip tile.
+const SHORT: [&str; 46] = [
+    "Off", "Solid", "Alphas", "Grad ↕", "Grad ↔", "Breathe", "Band S", "Band V", "Pinwh. S", "Pinwh. V",
+    "Spiral S", "Spiral V", "Cycle", "Cycle ↔", "Cycle ↕", "Chevron", "Out-in", "Out-in ×2", "Pinwheel", "Spiral",
+    "Beacon ×2", "Beacon", "Pinwheels", "Raindrop", "Jellybean", "Hue bre.", "Pendulum", "Hue wave", "Px rain", "Px flow",
+    "Px fractal", "Heatmap", "Dig. rain", "Simple", "Reactive", "Wide", "Wide ×", "Cross", "Cross ×", "Nexus",
+    "Nexus ×", "Splash", "Splash ×", "S. splash", "S. spl. ×", "RK's own",
+];
+
+/// The LED a drawn key shows: its own, or its stand-in's (see LAYOUT).
+fn key_led(row: usize, col: u8) -> Option<usize> {
+    let find = |r: usize, c: u8| effects::LEDS.iter().position(|l| l.row as usize == r && l.col == c);
+    find(row, col).or_else(|| if row == 0 && col == 14 { find(1, 14) } else { None })
+}
+
+/// Matrix position of a key typed into the window, for the reactive effects.
+fn key_matrix(k: egui::Key) -> Option<(u8, u8)> {
+    use egui::Key::*;
+    let rows: [&[egui::Key]; 5] = [
+        &[Escape, Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9, Num0, Minus, Equals, Backspace, PageUp],
+        &[Tab, Q, W, E, R, T, Y, U, I, O, P, OpenBracket, CloseBracket, Backslash, PageDown],
+        &[A, S, D, F, G, H, J, K, L, Semicolon, Quote, Enter, Home],
+        &[Z, X, C, V, B, N, M, Comma, Period, Slash, ArrowUp, End],
+        &[Space, ArrowLeft, ArrowDown, ArrowRight],
+    ];
+    let cols: [&[u8]; 5] = [
+        &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+        &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+        &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14],
+        &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14],
+        &[5, 11, 13, 14],
+    ];
+    rows.iter().zip(cols).enumerate().find_map(|(r, (keys, cols))| keys.iter().position(|&x| x == k).map(|i| (r as u8, cols[i])))
+}
 
 // ---------- colour helpers ----------
 
@@ -199,13 +239,12 @@ struct App {
     /// Height of everything but the gaps, measured last frame.
     content_h: f32,
     fitted: bool,
-    /// The "identify effects" walkthrough, while it runs.
-    guide: Option<Guide>,
-}
-
-/// Walkthrough state: the lighting to put back afterwards.
-struct Guide {
-    before: Lighting,
+    /// Runs the keyboard's effects for the preview.
+    sim: Sim,
+    started: Instant,
+    /// Last real or demo key press, for the typing-driven effects.
+    last_press: Instant,
+    demo_seed: u32,
 }
 
 impl App {
@@ -226,12 +265,16 @@ impl App {
             scroll: 0.0,
             content_h: 0.0,
             fitted: false,
-            guide: None,
+            sim: Sim::new(),
+            started: Instant::now(),
+            last_press: Instant::now(),
+            demo_seed: 0x2545_F491,
         };
         app.connect();
-        // Screenshot-only: show the walkthrough panel without writing to the keyboard.
-        if std::env::var_os("RKLIGHT_SCREENSHOT_GUIDE").is_some() {
-            app.guide = Some(Guide { before: app.draft });
+        // Screenshot-only: preview another effect without writing to the keyboard.
+        if let Some(n) = std::env::var("RKLIGHT_SCREENSHOT_EFFECT").ok().and_then(|v| v.parse::<u8>().ok()) {
+            app.draft.effect = n.min(MAX_EFFECT);
+            app.sync_effect_name();
         }
         app.profile = app.cfg.profiles.iter().find(|(_, l)| **l == app.draft).map(|(n, _)| n.clone());
         Ok(app)
@@ -256,6 +299,11 @@ impl App {
                 self.error = Some(format!("{e:#}"));
             }
         }
+    }
+
+    /// Your name for the effect, or the firmware's.
+    fn effect_label(&self, n: u8) -> String {
+        self.cfg.effect_names.get(&n).cloned().unwrap_or_else(|| effects::info(n).name.to_string())
     }
 
     fn sync_effect_name(&mut self) {
@@ -328,40 +376,6 @@ fn spawn_watcher(present: Arc<AtomicBool>, ctx: egui::Context) {
 
 // ---------- drawing pieces ----------
 
-fn capitalise(s: &str) -> String {
-    let mut c = s.chars();
-    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
-}
-
-/// A rounded button that can show a selected state.
-fn pill_button(ui: &mut egui::Ui, size: Vec2, label: &str, selected: bool, acc: &Accent, dot: Option<&dyn Fn(f32) -> Color32>) -> Response {
-    let (r, resp) = ui.allocate_exact_size(size, Sense::click());
-    let (bg, line, fg) = if selected {
-        (acc.bg, acc.line, acc.fg)
-    } else if resp.hovered() {
-        (RAISED, Color32::from_rgb(0x30, 0x32, 0x39), TEXT)
-    } else {
-        (PILL, LINE, Color32::from_rgb(0xC4, 0xC7, 0xCD))
-    };
-    let p = ui.painter();
-    p.rect(r, (size.y / 2.0) as u8, bg, Stroke::new(1.0, line), StrokeKind::Inside);
-    let galley = p.layout_no_wrap(label.into(), FontId::proportional(12.5), fg);
-    let dot_w = if dot.is_some() { 16.0 } else { 0.0 };
-    let x = r.center().x - (galley.size().x + dot_w) / 2.0;
-    if let Some(fill) = dot {
-        // A small swatch: one colour, or a rainbow when fill varies.
-        let c = Pos2::new(x + 5.0, r.center().y);
-        for i in 0..12 {
-            let a0 = i as f32 / 12.0 * std::f32::consts::TAU;
-            let a1 = (i + 1) as f32 / 12.0 * std::f32::consts::TAU;
-            let pts = vec![c, c + Vec2::angled(a0) * 5.0, c + Vec2::angled(a1) * 5.0];
-            p.add(egui::Shape::convex_polygon(pts, fill(i as f32 / 12.0), Stroke::NONE));
-        }
-    }
-    p.galley(Pos2::new(x + dot_w, r.center().y - galley.size().y / 2.0), galley, fg);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
 /// Shortens `text` with an ellipsis until it fits `max_w`.
 fn elide(p: &egui::Painter, text: &str, font: &FontId, max_w: f32) -> String {
     let fits = |t: &str| p.layout_no_wrap(t.to_string(), font.clone(), TEXT).size().x <= max_w;
@@ -377,53 +391,6 @@ fn elide(p: &egui::Painter, text: &str, font: &FontId, max_w: f32) -> String {
         }
     }
     "…".into()
-}
-
-fn keyboard(ui: &mut egui::Ui, l: &Lighting, on: bool) {
-    let w = ui.available_width();
-    let (pad, gap, key_h) = (14.0, 3.0, 21.0);
-    let h = pad * 2.0 + 5.0 * key_h + 4.0 * gap;
-    let (card, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
-    let p = ui.painter();
-    p.rect_filled(card, 16, CARD);
-
-    let (hue, sat, b) = (hue_deg(l), sat_pct(l), l.brightness as f32 / 255.0);
-    if on {
-        // Ambient light spilling onto the card below the keys.
-        let glow = Rect::from_min_max(card.left_bottom() + Vec2::new(30.0, -50.0), card.right_bottom() - Vec2::new(30.0, 6.0));
-        p.add(RectShape::filled(glow, 20, hsla(hue, sat, 55.0, 0.06 + 0.16 * b)).with_blur_width(50.0));
-    }
-
-    let unit = (w - pad * 2.0 + gap) / 16.0;
-    let energy = 0.2 + 0.8 * b;
-    let lum = 58.0 + (100.0 - sat) * 0.3;
-    let legend_font = FontId::monospace(7.0);
-    let mut keys = vec![];
-    for (row, keys_in_row) in LAYOUT.iter().enumerate() {
-        let mut x = card.left() + pad;
-        let y = card.top() + pad + row as f32 * (key_h + gap);
-        for &(legend, kw) in *keys_in_row {
-            let r = Rect::from_min_size(Pos2::new(x, y), Vec2::new(kw * unit - gap, key_h));
-            keys.push((r, legend));
-            x += kw * unit;
-        }
-    }
-    if on && energy > 0.5 {
-        for (r, _) in &keys {
-            p.add(RectShape::filled(*r, 5, hsla(hue, sat, 55.0, energy * 0.4)).with_blur_width(4.0 + 8.0 * energy));
-        }
-    }
-    for (r, legend) in keys {
-        if on {
-            p.rect_filled(r, 5, KEY);
-            p.rect_filled(r, 5, hsla(hue, sat, lum, energy));
-            let ink = if energy > 0.6 { Color32::from_black_alpha(90) } else { Color32::from_white_alpha(55) };
-            p.text(r.center(), Align2::CENTER_CENTER, legend, legend_font.clone(), ink);
-        } else {
-            p.rect_stroke(r, 5, Stroke::new(1.0, Color32::from_white_alpha(20)), StrokeKind::Inside);
-            p.text(r.center(), Align2::CENTER_CENTER, legend, legend_font.clone(), Color32::from_white_alpha(35));
-        }
-    }
 }
 
 fn chevron(ui: &mut egui::Ui, left: bool) -> Response {
@@ -544,17 +511,17 @@ impl eframe::App for App {
     }
 }
 
-/// With RKLIGHT_SCREENSHOT=file.ppm set, saves the window to that file after a
-/// few frames and quits. Used for the README and the verify agent; captures
+/// With RKLIGHT_SCREENSHOT=file.ppm set, saves the window to that file after
+/// 1.5 s (so effects have run a while) and quits. Used for the README and the verify agent; captures
 /// only this window, whatever else is on screen.
 fn screenshot_hook(ctx: &egui::Context) {
-    static FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    static TAKEN: AtomicBool = AtomicBool::new(false);
     let Some(path) = std::env::var_os("RKLIGHT_SCREENSHOT") else { return };
-    let n = FRAMES.fetch_add(1, Ordering::Relaxed);
-    if n < 10 {
+    let start = *START.get_or_init(Instant::now);
+    if start.elapsed() < Duration::from_millis(1500) {
         ctx.request_repaint();
-    }
-    if n == 10 {
+    } else if !TAKEN.swap(true, Ordering::Relaxed) {
         let cb = egui::ScreenshotCallback::new(move |img| {
             let [w, h] = img.resolution();
             let mut out = format!("P6\n{w} {h}\n255\n").into_bytes();
@@ -598,26 +565,19 @@ impl App {
         });
         ui.add_space(gap * 0.6);
 
-        keyboard(ui, &self.draft, on);
+        self.keyboard(ui, on);
 
         if !on {
             ui.add_space(gap);
             self.unplugged(ui);
             return;
         }
-        if self.guide.is_some() {
-            ui.add_space(gap);
-            self.guide_panel(ui, &acc);
-            ui.add_space(gap);
-            ui.add_space(gap);
-        } else {
-            ui.add_space(gap);
-            self.effects(ui, &acc);
-            ui.add_space(gap);
-            self.controls(ui);
-            ui.add_space(gap);
-            self.profiles(ui, &acc);
-        }
+        ui.add_space(gap);
+        self.effects(ui, &acc);
+        ui.add_space(gap);
+        self.controls(ui);
+        ui.add_space(gap);
+        self.profiles(ui, &acc);
 
         let content = ui.cursor().top() - top - GAPS * gap;
         if (content - self.content_h).abs() > 0.5 {
@@ -632,6 +592,130 @@ impl App {
 
         if self.pending.is_some() {
             ui.ctx().request_repaint_after(Duration::from_millis(60));
+        }
+    }
+
+    /// The keyboard drawing, lit by the simulated effect. Typing in the
+    /// window or clicking a key presses it for the effects that react to
+    /// typing; when nobody types, a few demo presses show what they do.
+    fn keyboard(&mut self, ui: &mut egui::Ui, on: bool) {
+        let w = ui.available_width();
+        let (pad, gap, key_h) = (14.0, 3.0, 21.0);
+        let h = pad * 2.0 + 5.0 * key_h + 4.0 * gap;
+        let (card, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
+        let unit = (w - pad * 2.0 + gap) / 16.0;
+        let mut keys = vec![];
+        for (row, keys_in_row) in LAYOUT.iter().enumerate() {
+            let mut x = card.left() + pad;
+            let y = card.top() + pad + row as f32 * (key_h + gap);
+            for &(legend, kw, col) in *keys_in_row {
+                let r = Rect::from_min_size(Pos2::new(x, y), Vec2::new(kw * unit - gap, key_h));
+                keys.push((r, legend, row, col));
+                x += kw * unit;
+            }
+        }
+
+        let l = self.draft;
+        let info = effects::info(l.effect);
+        let now = self.started.elapsed();
+        if on {
+            let mut presses: Vec<(u8, u8)> = vec![];
+            if resp.clicked() {
+                if let Some(&(_, _, row, col)) = resp.interact_pointer_pos().and_then(|pos| keys.iter().find(|k| k.0.contains(pos))) {
+                    presses.push((row as u8, col));
+                }
+            }
+            if !ui.ctx().egui_wants_keyboard_input() {
+                ui.input(|i| {
+                    for e in &i.events {
+                        if let egui::Event::Key { key, pressed: true, repeat: false, .. } = e {
+                            presses.extend(key_matrix(*key));
+                        }
+                    }
+                });
+            }
+            if presses.is_empty() && info.reactive && self.last_press.elapsed() > Duration::from_millis(700) {
+                // Demo typing: a random lit key.
+                self.demo_seed ^= self.demo_seed << 13;
+                self.demo_seed ^= self.demo_seed >> 17;
+                self.demo_seed ^= self.demo_seed << 5;
+                let led = &effects::LEDS[self.demo_seed as usize % effects::LEDS.len()];
+                presses.push((led.row, led.col));
+            }
+            if !presses.is_empty() {
+                self.last_press = Instant::now();
+            }
+            for (row, col) in presses {
+                self.sim.press(row, col);
+            }
+        }
+        let params = effects::Params { effect: l.effect, hue: l.hue, sat: l.sat, val: l.brightness, speed: l.speed };
+        let leds = self.sim.frame(&params, now.as_millis() as u32);
+
+        let p = ui.painter();
+        p.rect_filled(card, 16, CARD);
+        let b = l.brightness as f32 / 255.0;
+        let energy = 0.2 + 0.8 * b;
+        // Each key's light as (full-strength colour, how lit it is 0..1).
+        let lit = |row: usize, col: u8| -> (Color32, f32) {
+            let Some(i) = key_led(row, col) else { return (KEY, 0.0) };
+            let [r, g, bl] = leds[i];
+            let m = r.max(g).max(bl);
+            if m == 0 {
+                return (KEY, 0.0);
+            }
+            let k = 255.0 / m as f32;
+            let c = Color32::from_rgb((r as f32 * k) as u8, (g as f32 * k) as u8, (bl as f32 * k) as u8);
+            // Lighten a little, like light through a keycap.
+            let c = c.lerp_to_gamma(Color32::WHITE, 0.12);
+            (c, (m as f32 / l.brightness.max(1) as f32).min(1.0))
+        };
+        if on {
+            // Ambient light spilling onto the card below the keys: the bottom row's average.
+            let (mut sum, mut n) = ([0.0f32; 3], 0.0);
+            for &(_, _, row, col) in keys.iter().filter(|k| k.2 >= 3) {
+                let (c, a) = lit(row, col);
+                for (s, v) in sum.iter_mut().zip([c.r(), c.g(), c.b()]) {
+                    *s += v as f32 * a;
+                }
+                n += 1.0;
+            }
+            let avg = Color32::from_rgb((sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8);
+            let glow = Rect::from_min_max(card.left_bottom() + Vec2::new(30.0, -50.0), card.right_bottom() - Vec2::new(30.0, 6.0));
+            p.add(RectShape::filled(glow, 20, avg.gamma_multiply(0.06 + 0.16 * b)).with_blur_width(50.0));
+            if energy > 0.5 {
+                for &(r, _, row, col) in &keys {
+                    let (c, a) = lit(row, col);
+                    if a > 0.05 {
+                        p.add(RectShape::filled(r, 5, c.gamma_multiply(energy * 0.4 * a)).with_blur_width(4.0 + 8.0 * energy));
+                    }
+                }
+            }
+        }
+        let legend_font = FontId::monospace(7.0);
+        for (r, legend, row, col) in keys {
+            if on {
+                let (c, a) = lit(row, col);
+                let fill = KEY.lerp_to_gamma(c, energy * a);
+                p.rect_filled(r, 5, fill);
+                let ink = if energy * a > 0.6 { Color32::from_black_alpha(90) } else { Color32::from_white_alpha(55) };
+                p.text(r.center(), Align2::CENTER_CENTER, legend, legend_font.clone(), ink);
+            } else {
+                p.rect_stroke(r, 5, Stroke::new(1.0, Color32::from_white_alpha(20)), StrokeKind::Inside);
+                p.text(r.center(), Align2::CENTER_CENTER, legend, legend_font.clone(), Color32::from_white_alpha(35));
+            }
+        }
+        if on && !info.known {
+            let msg = p.layout_no_wrap("RK's own effect: not in their published source, so no preview".into(), FontId::proportional(11.5), TEXT);
+            let pill = Rect::from_center_size(card.center(), msg.size() + Vec2::new(28.0, 14.0));
+            p.rect_filled(pill, (pill.height() / 2.0) as u8, Color32::from_black_alpha(200));
+            p.galley(pill.center() - msg.size() / 2.0, msg, TEXT);
+        }
+        // Animate while the window has focus; a still effect needs no frames.
+        let still = matches!(l.effect, 0..=4 | 45);
+        let focused = ui.input(|i| i.viewport().focused.unwrap_or(true));
+        if on && focused && !still {
+            ui.ctx().request_repaint_after(Duration::from_millis(16));
         }
     }
 
@@ -677,22 +761,16 @@ impl App {
                 let p = ui.painter();
                 let (bg, line) = if center { (acc.bg, Stroke::new(1.5, acc.line)) } else if resp.hovered() { (RAISED, Stroke::new(1.0, Color32::from_rgb(0x30, 0x32, 0x39))) } else { (PANEL, Stroke::new(1.0, LINE)) };
                 p.rect(r, 12, bg.gamma_multiply(fade), Stroke::new(line.width, line.color.gamma_multiply(fade)), StrokeKind::Inside);
-                // Number on top, name (or "unnamed") below: the tile says
-                // what the effect is, not a colour it may not even use.
+                // Number on top, name below: the tile says what the effect
+                // is, not a colour it may not even use.
                 let num_color = if center { acc.fg } else { Color32::from_rgb(0x9A, 0x9E, 0xA6).gamma_multiply(fade) };
                 p.text(r.left_top() + Vec2::new(8.0, 7.0), Align2::LEFT_TOP, format!("{n:02}"), FontId::monospace(if center { 15.0 } else { 12.0 }), num_color);
                 let name_font = FontId::proportional(if center { 11.0 } else { 9.5 });
-                let label = self.cfg.effect_names.get(&(n as u8)).cloned().or_else(|| self.cfg.effect_kind.get(&(n as u8)).map(|k| capitalise(k)));
-                let (name, color) = match label {
-                    Some(name) => (elide(p, &name, &name_font, r.width() - 14.0), if center { TEXT } else { Color32::from_rgb(0xB8, 0xBB, 0xC2).gamma_multiply(fade) }),
-                    None => ("unnamed".to_string(), Color32::from_rgb(0x5E, 0x61, 0x68).gamma_multiply(fade)),
-                };
-                p.text(Pos2::new(r.left() + 8.0, r.bottom() - 7.0), Align2::LEFT_BOTTOM, name, name_font, color);
-                let hover = match self.cfg.effect_names.get(&(n as u8)) {
-                    Some(name) => format!("{n} · {name}"),
-                    None => format!("Effect {n}"),
-                };
-                if resp.on_hover_text(hover).clicked() && !center {
+                let label = self.effect_label(n as u8);
+                let short = if self.cfg.effect_names.contains_key(&(n as u8)) { label.clone() } else { SHORT[n as usize].to_string() };
+                let color = if center { TEXT } else { Color32::from_rgb(0xB8, 0xBB, 0xC2).gamma_multiply(fade) };
+                p.text(Pos2::new(r.left() + 8.0, r.bottom() - 7.0), Align2::LEFT_BOTTOM, elide(p, &short, &name_font, r.width() - 14.0), name_font, color);
+                if resp.on_hover_text(format!("{n} · {label}")).clicked() && !center {
                     go = Some(n);
                 }
             }
@@ -721,7 +799,7 @@ impl App {
         ui.horizontal(|ui| {
             let total = 200.0 + 6.0 + 64.0;
             ui.add_space(((ui.available_width() - total) / 2.0).max(0.0));
-            let hint = format!("Effect {} · name it", self.draft.effect);
+            let hint = self.effect_label(self.draft.effect);
             let r = pill_input(ui, &mut self.effect_name, &hint, 200.0, true, semibold(13.0));
             if r.lost_focus() {
                 let name = self.effect_name.trim().to_string();
@@ -736,14 +814,11 @@ impl App {
             let mut picked = self.draft.effect;
             egui::ComboBox::from_id_salt("jump")
                 .width(64.0)
-                .height(320.0)
+                .height(360.0)
                 .selected_text(egui::RichText::new(format!("{:02}", picked)).monospace().color(Color32::from_rgb(0xA5, 0xA9, 0xB1)))
                 .show_ui(ui, |ui| {
                     for n in 0..=MAX_EFFECT {
-                        let label = match self.cfg.effect_names.get(&n) {
-                            Some(name) => format!("{n:02}  {name}"),
-                            None => format!("{n:02}"),
-                        };
+                        let label = format!("{n:02}  {}", self.effect_label(n));
                         ui.selectable_value(&mut picked, n, egui::RichText::new(label).monospace());
                     }
                 });
@@ -752,21 +827,6 @@ impl App {
             }
         });
 
-        let left = (0..=MAX_EFFECT).filter(|n| !self.cfg.effect_follows_colour.contains_key(n)).count();
-        if left > 0 {
-            ui.add_space(8.0);
-            ui.vertical_centered(|ui| {
-                let text = if left == EFFECTS as usize {
-                    "Don't know what these effects are? Identify them →".to_string()
-                } else {
-                    format!("Identify the remaining {left} effects →")
-                };
-                let r = ui.add(egui::Label::new(egui::RichText::new(text).size(11.5).color(acc.fg.gamma_multiply(0.85))).sense(Sense::click()));
-                if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    self.start_guide();
-                }
-            });
-        }
     }
 
     fn controls(&mut self, ui: &mut egui::Ui) {
@@ -802,10 +862,21 @@ impl App {
                 }
             });
 
-            // Hue and saturation, with a readout.
+            // Hue and saturation, with a readout, and whether this effect
+            // shows the colour at all.
+            let info = effects::info(self.draft.effect);
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("Colour").size(11.5).color(MUTED))
-                    .on_hover_text("Some effects use their own built-in colours and ignore this setting. Effect 1 (solid) always shows it.");
+                ui.label(egui::RichText::new("Colour").size(11.5).color(MUTED));
+                let note = match info.colour {
+                    Colour::Follows => None,
+                    Colour::Partly => Some(("Background only", "The background is this colour; the effect's ripples cycle through every colour.")),
+                    Colour::Own => Some(("Not used by this effect", "This effect makes its own colours. The keyboard keeps this setting for effects that use it.")),
+                    Colour::None => Some(("Not used by this effect", "This effect shows no colour setting.")),
+                };
+                if let Some((short, long)) = note {
+                    ui.add_space(8.0);
+                    ui.label(egui::RichText::new(short).size(11.0).color(Color32::from_rgb(0xD9, 0xA8, 0x6A))).on_hover_text(long);
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let txt = format!("{:.0}° · {:.0}%", hue_deg(&self.draft), sat_pct(&self.draft));
                     ui.label(egui::RichText::new(txt).monospace().size(11.0).color(MUTED));
@@ -823,158 +894,17 @@ impl App {
             let (h, s) = (hue_deg(&self.draft), sat_pct(&self.draft));
             let bri = format!("{}%", (self.draft.brightness as u32 * 100 + 127) / 255);
             changed |= fill_bar(ui, &mut self.draft.brightness, "Brightness", bri, hsla(h, s, 58.0, 0.32)).changed();
-            let spd = self.draft.speed.to_string();
-            changed |= fill_bar(ui, &mut self.draft.speed, "Speed", spd, Color32::from_rgb(0x2C, 0x2E, 0x34)).changed();
+            let spd = if info.speed { self.draft.speed.to_string() } else { format!("unused · {}", self.draft.speed) };
+            let mut r = fill_bar(ui, &mut self.draft.speed, "Speed", spd, Color32::from_rgb(0x2C, 0x2E, 0x34));
+            if !info.speed {
+                r = r.on_hover_text("This effect doesn't use speed.");
+            }
+            changed |= r.changed();
 
             if changed {
                 self.changed();
             }
         });
-    }
-
-    // ----- "identify effects" walkthrough -----
-
-    /// Effects are shown in green, so any that stay another colour are
-    /// clearly using their own. One flash write per step.
-    fn start_guide(&mut self) {
-        let before = self.draft;
-        let first = (0..=MAX_EFFECT).find(|n| !self.cfg.effect_follows_colour.contains_key(n)).unwrap_or(0);
-        self.guide = Some(Guide { before });
-        self.goto_guide(first);
-    }
-
-    fn goto_guide(&mut self, n: u8) {
-        let mut test = self.draft;
-        test.hue = 85; // green
-        test.sat = 255;
-        test.brightness = self.guide.as_ref().map_or(150, |g| g.before.brightness.max(150));
-        test.effect = n;
-        self.write(test);
-        self.sync_effect_name();
-    }
-
-    fn stop_guide(&mut self) {
-        self.save_cfg();
-        if let Some(g) = self.guide.take() {
-            self.write(g.before);
-            self.sync_effect_name();
-        }
-    }
-
-    fn guide_panel(&mut self, ui: &mut egui::Ui, acc: &Accent) {
-        let n = self.draft.effect;
-        let done = (0..=MAX_EFFECT).filter(|e| self.cfg.effect_follows_colour.contains_key(e)).count();
-        let panel = egui::Frame::NONE.fill(PANEL).corner_radius(16).inner_margin(16);
-        let mut action: Option<i32> = None; // -1 back, +1 next, 0 stop
-        panel.show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
-            let w = ui.available_width();
-
-            // Title + progress.
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("Identify effects").size(11.5).color(MUTED));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(egui::RichText::new(format!("{done} of {EFFECTS} done")).monospace().size(11.0).color(MUTED));
-                });
-            });
-            ui.add_space(8.0);
-            let (bar, _) = ui.allocate_exact_size(Vec2::new(w, 4.0), Sense::hover());
-            ui.painter().rect_filled(bar, 2, TRACK);
-            let filled = Rect::from_min_size(bar.min, Vec2::new(w * done as f32 / EFFECTS as f32, 4.0));
-            ui.painter().rect_filled(filled, 2, acc.fg);
-            ui.add_space(16.0);
-            ui.label(egui::RichText::new(format!("Effect {n:02}")).font(semibold(22.0)).color(TEXT));
-            ui.add_space(4.0);
-            ui.label(egui::RichText::new("Look at your keyboard. It's showing this effect now.").size(12.0).color(MUTED));
-
-            // Q1: colour.
-            ui.add_space(18.0);
-            ui.label(egui::RichText::new("Is it green?").size(12.5).color(TEXT));
-            ui.add_space(8.0);
-            let follows = self.cfg.effect_follows_colour.get(&n).copied();
-            ui.horizontal(|ui| {
-                let half = Vec2::new((w - 8.0) / 2.0, 38.0);
-                let green = |_t: f32| hsla(120.0, 70.0, 50.0, 1.0);
-                if pill_button(ui, half, "Yes, green", follows == Some(true), acc, Some(&green)).clicked() {
-                    self.cfg.effect_follows_colour.insert(n, true);
-                }
-                let rainbow = |t: f32| hsla(t * 360.0, 85.0, 58.0, 1.0);
-                if pill_button(ui, half, "No, its own colours", follows == Some(false), acc, Some(&rainbow)).clicked() {
-                    self.cfg.effect_follows_colour.insert(n, false);
-                }
-            });
-
-            // Q2: kind.
-            ui.add_space(18.0);
-            ui.label(egui::RichText::new("What does it look like?").size(12.5).color(TEXT));
-            ui.add_space(8.0);
-            let kind = self.cfg.effect_kind.get(&n).cloned();
-            const KINDS: [(&str, &str); 6] = [
-                ("static", "Doesn't move"),
-                ("breathing", "Fades in and out"),
-                ("wave", "Sweeps across the keys"),
-                ("ripple", "Spreads out in rings"),
-                ("reactive", "Lights up when you type. Try pressing some keys"),
-                ("other", "Something else, or the lights are off"),
-            ];
-            for row in KINDS.chunks(3) {
-                ui.horizontal(|ui| {
-                    let size = Vec2::new((w - 16.0) / 3.0, 32.0);
-                    for &(k, tip) in row {
-                        if pill_button(ui, size, &capitalise(k), kind.as_deref() == Some(k), acc, None).on_hover_text(tip).clicked() {
-                            self.cfg.effect_kind.insert(n, k.to_string());
-                        }
-                    }
-                });
-                ui.add_space(8.0);
-            }
-
-            // Optional name.
-            ui.add_space(10.0);
-            let hint = match &kind {
-                Some(k) => format!("Name (optional, shows as \"{}\")", capitalise(k)),
-                None => "Name (optional)".to_string(),
-            };
-            let r = pill_input(ui, &mut self.effect_name, &hint, w, false, FontId::proportional(12.5));
-            if r.lost_focus() {
-                let name = self.effect_name.trim().to_string();
-                if name.is_empty() {
-                    self.cfg.effect_names.remove(&n);
-                } else {
-                    self.cfg.effect_names.insert(n, name);
-                }
-            }
-
-            // Navigation.
-            ui.add_space(20.0);
-            ui.horizontal(|ui| {
-                let stop = ui.add(egui::Label::new(egui::RichText::new("Stop and restore my lighting").size(11.5).color(MUTED)).sense(Sense::click()));
-                if stop.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    action = Some(0);
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let last = n == MAX_EFFECT;
-                    let answered = self.cfg.effect_follows_colour.contains_key(&n);
-                    let label = if last { "Finish" } else if answered { "Next →" } else { "Skip →" };
-                    if pill_button(ui, Vec2::new(96.0, 34.0), label, answered, acc, None).clicked() {
-                        action = Some(if last { 0 } else { 1 });
-                    }
-                    if n > 0 && pill_button(ui, Vec2::new(70.0, 34.0), "← Back", false, acc, None).clicked() {
-                        action = Some(-1);
-                    }
-                });
-            });
-        });
-
-        match action {
-            Some(0) => self.stop_guide(),
-            Some(d) => {
-                self.save_cfg();
-                self.goto_guide((n as i32 + d).clamp(0, MAX_EFFECT as i32) as u8);
-            }
-            None => {}
-        }
     }
 
     fn profiles(&mut self, ui: &mut egui::Ui, acc: &Accent) {
