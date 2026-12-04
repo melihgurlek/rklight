@@ -20,7 +20,7 @@
 - [x] Document binding profiles to KDE shortcuts (`rklight profile apply NAME`)
 - [ ] GitHub Actions: Linux release binary on each tag
 - [ ] Windows build and test
-- [ ] Research: capture RK's Windows app for a command that sets colours without writing flash; only then consider custom animated effects. Brief and script ready: docs/CAPTURE.md, tools/capture.ps1 (run with Claude Code on Windows)
+- [x] Research: RK's software for a command that sets colours without writing flash. There's none: RK ships no app for the E481, only VIA JSONs, and its web driver speaks plain VIA and doesn't list the E481 (docs/RK-APP-PROTOCOL.md). No capture needed
 - [ ] Custom firmware with our own effects: only if the PCB matches the 20240319 revision the community firmware targets, and with a way back to stock
 
 ## Done

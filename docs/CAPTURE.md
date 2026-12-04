@@ -1,5 +1,8 @@
 # Capturing RK's Windows app
 
+> **Not needed (2026-12-04):** RK has no Windows app for the E481, and its web driver speaks plain
+> VIA. See [RK-APP-PROTOCOL.md](RK-APP-PROTOCOL.md). Kept in case a future board needs a capture.
+
 Goal: find out how RK's own app sets per-key colours, and whether any of its commands change the
 lights **without writing flash**. If one does, rklight can stream its own animations (CPU heat,
 music, notifications) from the PC. See "Every set writes flash" in [PROTOCOL.md](PROTOCOL.md) for
