@@ -1,6 +1,6 @@
-mod catalogue;
 mod config;
 mod device;
+mod effects;
 mod gui;
 
 use anyhow::{Context, Result, bail};
@@ -44,14 +44,8 @@ enum Cmd {
     },
     /// Put back the settings the keyboard had when rklight first saw it
     Restore,
-    /// Name an effect number, e.g. `rklight name-effect 1 Solid`
+    /// Rename an effect number, e.g. `rklight name-effect 1 Solid`
     NameEffect { number: u8, name: String },
-    /// Walk through every effect on the keyboard and record what each one does
-    Catalogue {
-        /// Effect to start from (to resume an earlier run)
-        #[arg(long, default_value_t = 0)]
-        from: u8,
-    },
 }
 
 #[derive(Subcommand)]
@@ -154,7 +148,6 @@ fn main() -> Result<()> {
             let original = cfg.original.context("no original settings stored")?;
             apply(&kb, &cfg, original)?;
         }
-        Cmd::Catalogue { from } => catalogue::run(&mut cfg, from)?,
         Cmd::NameEffect { number, name } => {
             if number > device::MAX_EFFECT {
                 bail!("effects go from 0 to {}", device::MAX_EFFECT);

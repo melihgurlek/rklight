@@ -69,14 +69,22 @@ rklight set --effect 1 --hue 170 --sat 255        # solid blue
 rklight set --brightness 200 --speed 100
 rklight profile save Work                         # also: apply, delete, list
 rklight restore                                   # back to how the keyboard came
-rklight name-effect 1 Solid
-rklight catalogue                                 # step through all 46 effects and record each
+rklight name-effect 1 Solid                       # your own name for an effect
 ```
 
-RK doesn't publish what its effects are. Click **Identify them →** in the window (or run
-`rklight catalogue`): the keyboard turns green and steps through every effect, asking for a name, whether it shows green (some effects use their own
-colours) and what it looks like. That's about 48 flash writes, once. Your lighting is put back
-afterwards.
+The window previews each effect as the keyboard runs it: the effect code is a Rust port of RK's
+published R65 firmware ([hangshengkeji/qmk_firmware](https://github.com/hangshengkeji/qmk_firmware/tree/master/keyboards/rk/R65)),
+run on the keyboard's LEDs. Type in the window or click a key to see the effects that react to
+typing.
+
+Effects 0 to 44 are stock QMK effects in QMK's order; 45 is RK's own and lights only WASD and the
+arrow keys.
+
+| Effects | Uses your colour |
+| --- | --- |
+| 1 Solid, 2 Alphas Mods, 45 WASD and Arrows (assumed), 3–4 Gradients, 5 Breathing, 6–11 Bands, 23 Raindrops, 25–27 Hue Breathing/Pendulum/Wave, 30 Pixel Fractal, 33–40 Solid Reactive, 43–44 Solid Splash | Yes |
+| 20 Dual Beacon, 41–42 Splash | Partly |
+| 12–19 Cycles and Chevron, 21–22 Rainbow Beacon/Pinwheels, 24 Jellybean, 28–29 Pixel Rain/Flow, 31 Typing Heatmap, 32 Digital Rain | No, own colours |
 
 Profiles work well with KDE shortcuts: in System Settings → Shortcuts → Custom Shortcuts, add a
 command such as `rklight profile apply Gaming`.
