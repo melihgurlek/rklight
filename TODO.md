@@ -11,6 +11,7 @@
 
 - [ ] Step through all 46 effects once on the real keyboard and record for each: a name, whether it follows the colour setting, whether speed does anything
     - [x] `rklight catalogue` built: sets green, steps effects 0 to 45, asks name, "is it green?" and what it looks like; saves after each effect, resumable with `--from N`, restores your lighting at the end
+    - [x] In-app walkthrough too ("Identify them →" under the effect name): Yes/No for green, look chips, optional name, Back/Next/Stop. The terminal version felt engineer-made
     - [ ] Melih runs it on the keyboard (planned 2026-12-04)
 - [ ] Preview: once the catalogue exists, play a 2–3 s approximation of the effect's kind when landing on it, rainbow for own-colour effects; or shrink it if the effects turn out too samey
 - [ ] Ship that catalogue as built-in defaults (user names still override), so tiles, the preview and the colour section can tell the truth
